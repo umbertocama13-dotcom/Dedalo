@@ -1,6 +1,6 @@
 """Where the desktop app finds its read-only resources and keeps the user's data.
 
-Resources (frontend build, SQL scripts, sample CSV, ONNX model) use the same relative
+Resources (frontend build, migrations, SQL seed, sample CSV, ONNX model) use the same relative
 layout in the repository and in the PyInstaller bundle, so one set of paths serves both.
 """
 
@@ -36,8 +36,10 @@ class DesktopPaths:
         return self.data / "dedalo.lock"
 
     @property
-    def sqlite_schema(self) -> Path:
-        return self.resources / "database" / "sqlite" / "schema.sql"
+    def migrations_dir(self) -> Path:
+        # The schema lives only in the Alembic migrations (env.py + versions/), bundled as files
+        # because Alembic loads them from disk by path, not through the import system.
+        return self.resources / "backend" / "migrations"
 
     @property
     def catalog_seed(self) -> Path:

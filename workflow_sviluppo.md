@@ -10,6 +10,8 @@ Stato al 16/09/2026: **v2 completa** e **app desktop per Windows costruita**. Ba
 
 ## Indice
 
+- [Fase 1 — Dedalo come prodotto (piano in update.md)](#fase-1--dedalo-come-prodotto)
+  - [1.1 Migrazioni dello schema](#11-migrazioni-dello-schema)
 - [Parte 0 — App desktop per Windows](#parte-0--app-desktop-per-windows)
 
 - [Parte 1 — v2: ricerca semantica, conversazione, interfaccia esperto, CSV](#parte-1--v2)
@@ -28,6 +30,67 @@ Stato al 16/09/2026: **v2 completa** e **app desktop per Windows costruita**. Ba
 
 ---
 
+# Fase 1 — Dedalo come prodotto
+
+Il piano, con le decisioni prese e i criteri di accettazione, è in [update.md](update.md). Qui ci sono, punto per punto, le scelte fatte durante l'implementazione, le alternative scartate e i limiti.
+
+## 1.1 Migrazioni dello schema
+
+**Problema.** `schema.sql` eliminava e ricreava tutte le tabelle: andava bene per un PoC con dati di esempio, non per la knowledge base di un cliente. Ogni punto successivo del piano aggiunge colonne e tabelle, quindi serviva prima un modo di aggiornare un database **senza perdere i dati**.
+
+### Scelte
+
+- **Alembic**, lo strumento di migrazione standard di SQLAlchemy. Ogni modifica allo schema è un file numerato in `backend/migrations/versions/` (`0001_baseline.py`, `0002_unified_role.py`, ...); il database ricorda a quale è arrivato nella tabella `alembic_version`, e un aggiornamento applica solo quelle mancanti.
+- **Migrazioni scritte a mano.** Il progetto usa SQLAlchemy Core senza modelli: non c'è una descrizione Python delle tabelle da cui Alembic possa generare le migrazioni in automatico (*autogenerate*). Vengono scritte con `op.create_table`, `op.add_column`, ecc. Dove MySQL e SQLite differiscono davvero, la migrazione ha due rami.
+- **Una sola fonte di verità**: lo schema vive solo nelle migrazioni. Test, desktop e server costruiscono un database nuovo eseguendole tutte, poi caricano i seed. I due `schema.sql` non sono più usati da nulla (la loro eliminazione è in attesa di autorizzazione).
+- **Baseline fedele + migrazione separata per `role`.** `0001_baseline` riproduce lo schema v2 **esattamente com'era** (anche l'`ENUM` di MySQL); `0002_unified_role` trasforma `users.role` in `VARCHAR(10)` + `CHECK chk_users_role` su entrambi i database, come deciso nel piano. Così un database creato dal vecchio `schema.sql` può essere marcato come `0001` in modo veritiero, e la conversione `ENUM` → `VARCHAR` è una migrazione normale, testata su dati veri.
+- **Adozione dei database esistenti** (`app/db_migrations.py`, `upgrade_database`). Un database senza `alembic_version` ma con le quattro tabelle v2 e **esattamente** le loro colonne viene marcato `0001_baseline` (*stamp*) e poi aggiornato. Un database con tabelle v1, con solo una parte delle tabelle v2 o con colonne inattese viene **rifiutato** con un errore che lo spiega, senza toccarlo: marcarlo come `0001` sarebbe una bugia, e le migrazioni successive fallirebbero a metà.
+- **`migrate.py` invece di `alembic upgrade head`** come comando documentato per server e sviluppo. La riga di comando di Alembic non sa adottare un database creato prima delle migrazioni: proverebbe a ricrearne le tabelle ("table already exists"). `migrate.py` chiama la stessa `upgrade_database` usata dal desktop e dai test, e termina con codice 1 e un messaggio chiaro se il database va rifiutato. `alembic` resta per chi sviluppa (per esempio `alembic revision --rev-id 0003_assets -m "..."` per creare una nuova migrazione).
+- **Sicurezza nei test**: `upgrade_database` vuole sempre l'engine come argomento e non legge mai le impostazioni, così un test non può migrare per errore il database di sviluppo. I test MySQL lavorano solo su `DB_TEST_NAME` (la protezione `DB_TEST_NAME != DB_NAME` è rimasta, spostata in `tests/mysql_setup.py`).
+
+### SQLite: le precauzioni prese una volta sola
+
+SQLite non sa modificare quasi nulla con `ALTER TABLE`: Alembic, in modalità *batch*, crea una copia nuova della tabella, ci travasa i dati ed elimina la vecchia. Questo richiede tre accorgimenti, centralizzati in `migration_connection` così nessuna migrazione deve ricordarseli:
+
+- **chiavi esterne spente durante la migrazione** (altrimenti eliminare la vecchia copia di una tabella referenziata fallisce) e **controllate tutte insieme** con `PRAGMA foreign_key_check` prima del commit: se qualcosa non torna, la migrazione viene annullata;
+- **un'unica transazione esplicita** (`BEGIN`): il driver `sqlite3` aprirebbe una transazione solo prima di `INSERT/UPDATE/DELETE`, quindi le istruzioni DDL verrebbero confermate una per una e una migrazione fallita lascerebbe il file a metà;
+- **contatori `AUTOINCREMENT` salvati e ripristinati**: ricreando una tabella, SQLite riparte dall'id più alto ancora presente, e un id eliminato verrebbe riassegnato (una diagnosi nuova con l'id di una vecchia cancellata).
+
+`0002` su SQLite ricrea tutte e quattro le tabelle, non solo `users`: il DDL scritto a mano nel vecchio `schema.sql` metteva i vincoli su più righe e SQLAlchemy, leggendolo, perdeva nomi e regole `ON DELETE/ON UPDATE` delle chiavi esterne. Dopo `0002` un database adottato e uno nuovo sono definiti allo stesso modo, quindi le migrazioni future si comportano uguale su entrambi. Per lo stesso motivo il `CHECK` su `phase_number` ora ha un nome (`chk_cycle_phases_phase_number`): la modalità batch scarta in silenzio i `CHECK` senza nome.
+
+Ricetta per le prossime migrazioni batch su SQLite (scritta anche in `migrations/script.py.mako`): passare `table_kwargs={"sqlite_autoincrement": True}` e, per `users.username` e `product_families.family_name`, `reflect_args` con `COLLATE NOCASE`, perché SQLAlchemy non rilegge da SQLite né `AUTOINCREMENT` né la collation.
+
+### App desktop
+
+All'avvio (`desktop/database.py`):
+
+- **database assente** → migrazioni + `seed_catalog.sql` in un file temporaneo, rinominato solo a fine lavoro (come prima);
+- **database già aggiornato** → nessuna operazione, nessuna copia;
+- **database indietro di versione o creato prima delle migrazioni** → prima una **copia del file** (`dedalo.db.bak-<data>-<ora>`, percorso scritto nel log), poi l'aggiornamento. Se fallisce, la finestra mostra il motivo e il percorso della copia; la copia non viene mai cancellata.
+
+Nel pacchetto PyInstaller le migrazioni sono incluse come **file** (`env.py`, `versions/*.py`), non compilate nell'archivio: Alembic le carica dal disco per percorso. `alembic` è nelle *hidden imports* (senza `alembic.testing`, che richiede pytest).
+
+### Scartato
+
+- *`alembic stamp 0001_baseline` + `alembic upgrade head` documentati come due comandi a mano*: funziona, ma chi aggiorna deve sapere se il suo database è "vecchio" o no, e uno stamp dato al database sbagliato è un errore silenzioso. `migrate.py` decide da solo e rifiuta i casi dubbi.
+- *Baseline che crea direttamente `role` come `VARCHAR`*: più corto, ma lo stamp di un database v2 su MySQL (che ha ancora l'`ENUM`) sarebbe stato falso, e la conversione non sarebbe mai stata eseguita né testata.
+- *Ricreare su SQLite solo `users` in `0002`*: lasciava le altre tabelle con le definizioni lette male dal DDL scritto a mano (vedi sopra).
+- *Downgrade*: ogni `downgrade()` solleva un errore che rimanda al backup. Il piano non li chiede e un downgrade mai testato è peggio di nessuno.
+- *Generare SQL offline* (`alembic upgrade --sql`): rifiutato con un errore chiaro, perché `upgrade_database` deve ispezionare il database vero.
+
+### Limiti
+
+- **MySQL non annulla il DDL**: se una migrazione fallisce a metà, il database resta all'ultima migrazione completata. Per questo il README chiede un `mysqldump` prima di `migrate.py`. Su SQLite invece tutto avviene in una transazione.
+- **Il database di sviluppo `dedalo` non è stato aggiornato**: è ancora un v2 senza `alembic_version`. Va aggiornato a mano con `.venv/bin/python migrate.py` (dopo un backup).
+- **v1 non è migrata**: un database con `base_diagnostics` / `diagnostic_exceptions` viene rifiutato; si ricrea da vuoto (README, *Da v1*).
+- Un database MySQL con un `role` fuori elenco (possibile solo se scritto in modalità SQL non *strict*) farebbe fallire `0002`; l'`ALTER` unico lascia la tabella invariata. Caso non testato.
+- Provato solo su **MySQL 8.0.46** e **SQLite 3.45.1**: MariaDB non era disponibile.
+- **Build Windows non rifatta**: l'inclusione delle migrazioni nel pacchetto è testata su Linux con una cartella di risorse finta, non con l'eseguibile PyInstaller. Va verificata alla prossima build (voce aggiunta alla checklist di `packaging/windows/BUILD.md`).
+- La suite leggera impiega circa 20 secondi in più: i test di migrazione su MySQL eliminano e ricreano le tabelle a ogni test.
+- Le costanti `EXPECTED_*` in `tests/test_migrations.py` descrivono lo schema all'ultima revisione: ogni nuova migrazione che cambia lo schema deve aggiornarle (voluto: un cambiamento di schema non passa inosservato).
+
+---
+
 # Parte 0 — App desktop per Windows
 
 ## D1. Obiettivo
@@ -41,7 +104,8 @@ Dedalo.exe (PyInstaller onedir, senza console)
  └─ desktop/launcher.py
      1. lock di istanza singola          → seconda apertura: messaggio e uscita
      2. %LOCALAPPDATA%\Dedalo            → dedalo.env (JWT casuale), logs\
-     3. primo avvio                      → dedalo.db creato da schema SQLite + catalogo
+     3. database                         → primo avvio: creato dalle migrazioni + catalogo;
+                                            avvii successivi: aggiornato (con copia) se serve
      4. porta libera su 127.0.0.1         → uvicorn in un thread, create_app(static_dir=frontend)
      5. finestra pywebview                → "Avvio in corso…" poi l'app
      6. chiusura finestra                 → stop del server
@@ -496,7 +560,7 @@ Stato al 14/09/2026: PoC v1 completo (matching fuzzy deterministico, eccezioni p
 ## Decisioni v1 ancora valide
 
 **Accesso al database: SQLAlchemy Core** con `text()` e parametri.
-- *Scartato ORM*: seconda definizione dello schema da tenere allineata con `schema.sql`. *Scartato solo PyMySQL*: connessioni e transazioni a mano.
+- *Scartato ORM*: seconda definizione dello schema da tenere allineata con `schema.sql` (oggi con le migrazioni). *Scartato solo PyMySQL*: connessioni e transazioni a mano.
 - `pool_pre_ping` + `pool_recycle=3600`: MySQL chiude le connessioni inattive dopo 8 ore.
 - Una transazione per richiesta (`get_connection`).
 - `rowcount` degli update conta le righe *trovate* (flag del dialetto PyMySQL), non quelle *modificate*.

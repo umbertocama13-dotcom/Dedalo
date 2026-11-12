@@ -15,7 +15,10 @@ MODEL = "backend/models/sentence-bert-base-italian-xxl-uncased"
 # Resources keep the repository layout: desktop/paths.py finds them the same way in both.
 datas = [
     (str(ROOT / "frontend" / "dist"), "frontend/dist"),
-    (str(ROOT / "database" / "sqlite" / "schema.sql"), "database/sqlite"),
+    # The schema: Alembic reads env.py and versions/*.py from disk by path, so they are
+    # bundled as plain files (not compiled into the archive).
+    (str(ROOT / "backend" / "migrations" / "env.py"), "backend/migrations"),
+    (str(ROOT / "backend" / "migrations" / "versions" / "*.py"), "backend/migrations/versions"),
     (str(ROOT / "database" / "seed_catalog.sql"), "database"),
     (str(ROOT / "database" / "sample_diagnostics.csv"), "database"),
     (str(ROOT / MODEL), MODEL),
@@ -26,8 +29,15 @@ analysis = Analysis(  # noqa: F821 - PyInstaller spec globals
     pathex=[str(ROOT / "backend")],
     datas=datas,
     # uvicorn imports its protocol, loop and lifespan implementations by name at runtime,
-    # so static analysis cannot find them.
-    hiddenimports=collect_submodules("uvicorn"),
+    # so static analysis cannot find them. The migration files are not analyzed either
+    # (they are data): what they and Alembic load dynamically is listed here.
+    hiddenimports=[
+        *collect_submodules("uvicorn"),
+        # alembic.testing needs pytest, which is excluded below.
+        *collect_submodules("alembic", filter=lambda name: not name.startswith("alembic.testing")),
+        "sqlalchemy.dialects.mysql",
+        "sqlalchemy.dialects.sqlite",
+    ],
     # Development-only libraries: the desktop app uses ONNX Runtime and SQLite.
     excludes=["torch", "sentence_transformers", "transformers", "pymysql", "tkinter", "pytest"],
     noarchive=False,

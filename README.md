@@ -48,7 +48,7 @@ Le tappe tecniche già individuate per arrivarci sono in **[workflow_sviluppo.md
 - [Struttura del progetto](#struttura-del-progetto)
 - [Requisiti](#requisiti)
 - [Installazione](#installazione)
-- [Aggiornamento da v1](#aggiornamento-da-v1)
+- [Aggiornamento](#aggiornamento)
 - [Avvio](#avvio)
 - [Utenti di test](#utenti-di-test)
 - [Uso](#uso)
@@ -92,16 +92,18 @@ Le tappe tecniche già individuate per arrivarci sono in **[workflow_sviluppo.md
 ```
 dedalo/
 ├── database/
-│   ├── schema.sql                  # MySQL: tabelle, vincoli, indici (ricrea tutto da zero)
-│   ├── sqlite/schema.sql           # SQLite: le stesse tabelle, per l'app desktop
 │   ├── seed_catalog.sql            # 3 famiglie e le loro fasi
 │   ├── seed.sql                    # utenti demo + 36 diagnosi (sviluppo e test)
 │   └── sample_diagnostics.csv      # le stesse 36 diagnosi, caricabili al primo avvio dell'app desktop
 ├── backend/
+│   ├── migrations/                 # schema del database: migrazioni Alembic (MySQL e SQLite)
+│   ├── alembic.ini                 # configurazione della riga di comando alembic
+│   ├── migrate.py                  # porta il database configurato all'ultima versione dello schema
 │   ├── app/
 │   │   ├── main.py                 # create_app(): assembla l'applicazione
 │   │   ├── config.py               # lettura centralizzata di .env
 │   │   ├── db.py / dependencies.py / logging_config.py
+│   │   ├── db_migrations.py        # applica le migrazioni, adotta i database creati prima di Alembic
 │   │   ├── routes/                 # endpoint HTTP (sottili)
 │   │   ├── schemas/                # validazione input/output (Pydantic)
 │   │   ├── services/
@@ -167,17 +169,7 @@ GRANT ALL PRIVILEGES ON dedalo_test.* TO 'dedalo'@'localhost';
 FLUSH PRIVILEGES;
 ```
 
-```bash
-mysql --default-character-set=utf8mb4 -u dedalo -p dedalo < database/schema.sql
-mysql --default-character-set=utf8mb4 -u dedalo -p dedalo < database/seed_catalog.sql
-mysql --default-character-set=utf8mb4 -u dedalo -p dedalo < database/seed.sql
-```
-
-L'ordine conta: `seed.sql` usa le famiglie create da `seed_catalog.sql`. `--default-character-set=utf8mb4` evita che le lettere accentate vengano salvate male.
-
-> ⚠️ `schema.sql` **elimina e ricrea** tutte le tabelle: rieseguirlo cancella i dati. Il database `dedalo_test` non va popolato a mano: i test lo ricreano a ogni esecuzione.
-
-Per controllare che i vincoli siano stati applicati: `SHOW CREATE TABLE diagnostics;` deve mostrare `chk_diagnostics_phase_requires_family` e `fk_diagnostics_phase_family`.
+Le tabelle non si creano qui: le crea `migrate.py` dopo l'installazione del backend (passo 2), perché lo schema vive nelle migrazioni. Il database `dedalo_test` resta vuoto: i test lo ricostruiscono a ogni esecuzione.
 
 ### 2. Backend
 
@@ -198,6 +190,18 @@ Poi apri `backend/.env` e imposta almeno:
 
 Il file `.env` è ignorato da Git e **non va mai committato**.
 
+**Tabelle e dati di esempio** (dalla cartella `backend/`, con `.env` già compilato):
+
+```bash
+.venv/bin/python migrate.py
+mysql --default-character-set=utf8mb4 -u dedalo -p dedalo < ../database/seed_catalog.sql
+mysql --default-character-set=utf8mb4 -u dedalo -p dedalo < ../database/seed.sql
+```
+
+- `migrate.py` crea tutte le tabelle applicando le migrazioni in `backend/migrations/`, sul database indicato in `.env`. Rilanciarlo non cambia nulla se il database è già aggiornato.
+- I due seed sono facoltativi (famiglie, fasi, utenti demo e 36 diagnosi). L'ordine conta: `seed.sql` usa le famiglie create da `seed_catalog.sql`. `--default-character-set=utf8mb4` evita che le lettere accentate vengano salvate male.
+- Per controllare che i vincoli siano stati applicati: `SHOW CREATE TABLE diagnostics;` deve mostrare `chk_diagnostics_phase_requires_family` e `fk_diagnostics_phase_family`.
+
 ### 3. Frontend
 
 ```bash
@@ -207,12 +211,29 @@ npm ci
 
 `frontend/.env` serve solo se il backend non è su `http://127.0.0.1:8000` (vedi `frontend/.env.example`).
 
-## Aggiornamento da v1
+## Aggiornamento
+
+### Database esistente (v2 e successive)
+
+Dopo ogni aggiornamento del codice, dalla cartella `backend/`:
+
+```bash
+mysqldump --default-character-set=utf8mb4 -u dedalo -p dedalo > ../dedalo-backup-$(date +%Y%m%d).sql
+.venv/bin/python migrate.py
+```
+
+- **Prima il backup**: MySQL non annulla una modifica di schema riuscita a metà. Se qualcosa va storto, si ripristina con `mysql ... dedalo < dedalo-backup-<data>.sql`.
+- `migrate.py` applica solo le migrazioni mancanti e non tocca i dati.
+- Un database v2 creato **prima** delle migrazioni (con il vecchio `schema.sql`) viene riconosciuto e **adottato**: è marcato come versione iniziale e poi aggiornato, senza ricrearlo. Per questo si usa `migrate.py` e non `alembic upgrade head`, che su quel database fallirebbe ("table already exists").
+- Un database che non è né vuoto né v2 (per esempio con tabelle v1) viene rifiutato: il comando termina con un errore che lo spiega e non modifica nulla.
+- L'app desktop fa tutto questo da sola all'avvio, con una copia del file prima di aggiornare (vedi [Dove sono i dati](#dove-sono-i-dati)).
+
+### Da v1
 
 La v2 sostituisce le tabelle `base_diagnostics` e `diagnostic_exceptions` con un'unica tabella `diagnostics`. Non esiste una migrazione automatica: il PoC contiene solo dati di esempio.
 
 1. Se hai inserito diagnosi a mano in v1, annotale prima di procedere.
-2. Ricrea il database con i tre comandi della sezione [Database](#1-database) (`schema.sql`, `seed_catalog.sql`, `seed.sql`).
+2. Ricrea il database da vuoto: in `sudo mysql` esegui `DROP DATABASE dedalo;` e il `CREATE DATABASE dedalo ...` della sezione [Database](#1-database) (⚠️ cancella tutti i dati), poi i comandi di *Tabelle e dati di esempio* della sezione [Backend](#2-backend).
 3. Installa le nuove dipendenze (sezione [Backend](#2-backend), comandi `pip`).
 4. In `backend/.env` elimina `MATCH_SCORE_THRESHOLD` (non più usata) e, se vuoi, copia le nuove variabili da `.env.example`. Senza, valgono i default calibrati.
 
@@ -363,10 +384,12 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1 -Version 2.
 | Cosa | Percorso |
 |---|---|
 | Knowledge base e utenti | `%LOCALAPPDATA%\Dedalo\dedalo.db` |
+| Copie automatiche prima di un aggiornamento | `%LOCALAPPDATA%\Dedalo\dedalo.db.bak-<data>-<ora>` |
 | Configurazione | `%LOCALAPPDATA%\Dedalo\dedalo.env` |
 | Log | `%LOCALAPPDATA%\Dedalo\logs\dedalo.log` |
 
 - **Backup**: con Dedalo chiuso, copia `dedalo.db`.
+- **Aggiornamento di versione**: al primo avvio dopo l'installazione di una nuova versione, se lo schema del database è cambiato, Dedalo copia `dedalo.db` in `dedalo.db.bak-<data>-<ora>` e poi lo aggiorna (il log riporta il percorso della copia). Se l'aggiornamento fallisce, la finestra mostra il motivo e dove si trova la copia. Le copie non vengono mai cancellate in automatico.
 - **Assistente AI**: con Dedalo chiuso, apri `dedalo.env` e segui le istruzioni nel file (per esempio OpenAI).
 - **Disinstallazione**: rimuove il programma ma **non** la cartella dei dati, così la knowledge base non si perde per errore.
 
@@ -547,7 +570,7 @@ Risposta (abbreviata):
 
 ### Backend
 
-Ogni test che usa il database gira **due volte**: su MySQL (`dedalo_test`, ricreato a ogni esecuzione; `dedalo` non viene mai toccato) e su SQLite (un file temporaneo). Nel nome del test compare `[mysql]` o `[sqlite]`. L'app di test usa un embedder finto, quindi la suite è veloce.
+Ogni test che usa il database gira **due volte**: su MySQL (`dedalo_test`, svuotato e ricostruito con le migrazioni e i seed a ogni esecuzione; `dedalo` non viene mai toccato) e su SQLite (un file temporaneo). Nel nome del test compare `[mysql]` o `[sqlite]`. L'app di test usa un embedder finto, quindi la suite è veloce.
 
 I 15 test marcati `model` caricano i modelli veri (PyTorch e ONNX insieme: picco misurato di circa 1,5 GB di RAM, durata circa 1 minuto). Lanciati mentre altri programmi occupavano gran parte della RAM, hanno bloccato il PC per memoria esaurita. Per questo, quando fanno parte dei test selezionati:
 
@@ -598,8 +621,10 @@ npm run build
 | `node: command not found` in un nuovo terminale | riapri il terminale oppure `source ~/.nvm/nvm.sh` |
 | "Server non raggiungibile" nel frontend | backend spento, oppure `VITE_API_URL` sbagliato |
 | Errore CORS nel browser | aggiungi l'indirizzo del frontend a `CORS_ORIGINS` e riavvia |
-| `Unknown column` / `Table 'diagnostics' doesn't exist` | database ancora in schema v1: vedi [Aggiornamento da v1](#aggiornamento-da-v1) |
-| `Cannot add or update a child row` caricando `seed.sql` | carica prima `seed_catalog.sql` (vedi [Database](#1-database)) |
+| `Unknown column` / `Table 'diagnostics' doesn't exist` | database non aggiornato: lancia `migrate.py` (vedi [Aggiornamento](#aggiornamento)); se è ancora v1 vedi [Da v1](#da-v1) |
+| `table ... already exists` con `alembic upgrade head` | il database è stato creato prima delle migrazioni: usa `.venv/bin/python migrate.py`, che lo adotta |
+| `Database not migrated: ... v1 tables` / `only part of the Dedalo v2 tables` | il database non è né vuoto né v2: `migrate.py` non lo modifica; vedi [Da v1](#da-v1) |
+| `Cannot add or update a child row` caricando `seed.sql` | carica prima `seed_catalog.sql` (vedi [Backend](#2-backend)) |
 | `ONNX model not found` | esporta il modello (vedi [Provare l'app desktop su Linux](#provare-lapp-desktop-su-linux)) oppure usa `EMBEDDING_BACKEND=sentence-transformers` |
 | `AI_PROVIDER=... requires these variables in .env` | imposta le variabili indicate oppure `AI_PROVIDER=none` |
 | Le risposte riportano "Assistente AI non disponibile" | provider irraggiungibile, lento (`AI_TIMEOUT_SECONDS`) o risposta non valida: il motivo è nel log del backend |

@@ -86,6 +86,7 @@ Checklist di prova:
 - [ ] Utenti → crea un operatore → Esci → accedi come operatore (non vede Knowledge base e Utenti)
 - [ ] con Dedalo aperto, doppio clic di nuovo sull'icona → messaggio *"Dedalo è già aperto"*
 - [ ] chiudi e riapri → i dati ci sono ancora
+- [ ] installa la nuova versione sopra una precedente con dati → all'avvio i dati ci sono ancora, accanto a `dedalo.db` compare `dedalo.db.bak-<data>-<ora>` e il log riporta l'aggiornamento del database (verifica che le migrazioni siano state incluse nel pacchetto)
 - [ ] disattiva la rete della VM, riapri Dedalo → funziona lo stesso
 - [ ] *Impostazioni → App* → disinstalla Dedalo → la cartella dei dati resta (vedi sotto)
 
@@ -95,6 +96,7 @@ Checklist di prova:
 |---|---|
 | Programma | `C:\Program Files\Dedalo` (oppure la cartella utente, se installato senza privilegi di amministratore) |
 | Database (knowledge base, utenti) | `%LOCALAPPDATA%\Dedalo\dedalo.db` |
+| Copie automatiche prima di un aggiornamento dello schema | `%LOCALAPPDATA%\Dedalo\dedalo.db.bak-<data>-<ora>` |
 | Configurazione (es. OpenAI) | `%LOCALAPPDATA%\Dedalo\dedalo.env` |
 | Log | `%LOCALAPPDATA%\Dedalo\logs\dedalo.log` |
 

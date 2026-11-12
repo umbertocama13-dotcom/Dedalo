@@ -7,6 +7,9 @@ fastapi==0.141.1
 starlette==1.6.0
 uvicorn==0.53.0
 SQLAlchemy==2.0.52
+# Schema migrations at start (alembic imports Mako at import time)
+alembic==1.20.1
+Mako==1.4.3
 pydantic==2.13.5
 pydantic-settings==2.15.0
 PyJWT==2.14.0
