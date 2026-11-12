@@ -85,7 +85,7 @@ Le tappe tecniche già individuate per arrivarci sono in **[workflow_sviluppo.md
 | Autenticazione | JWT (PyJWT) + bcrypt |
 | AI (opzionale) | httpx verso API compatibili OpenAI oppure Ollama |
 | Frontend | React 19 + Vite, JavaScript, react-router-dom |
-| Test | pytest, pytest-cov, pytest-mock |
+| Test | pytest, pytest-cov, pytest-mock; frontend: Vitest, React Testing Library, jsdom |
 
 ## Struttura del progetto
 
@@ -136,6 +136,7 @@ dedalo/
 │   │   ├── styles/app.css
 │   │   ├── App.jsx                 # routing e sessione
 │   │   └── main.jsx
+│   ├── vitest.setup.js             # preparazione comune dei test (matcher, pulizia tra un test e l'altro)
 │   └── package.json
 ├── packaging/windows/              # PyInstaller, Inno Setup, build.ps1 e guida BUILD.md
 ├── README.md
@@ -604,9 +605,14 @@ Stampa il confronto con il motore v1, la tabella soglia per soglia, la distribuz
 
 ```bash
 cd frontend
+npm test            # test automatici (Vitest + React Testing Library), una sola esecuzione
+npm run test:watch  # rilancia i test a ogni modifica, durante lo sviluppo
 npm run lint
 npm run build
 ```
+
+- I test stanno accanto al file che provano (`ChatInput.jsx` → `ChatInput.test.jsx`) e girano in Node con **jsdom**, che simula il browser: non serve aprire nulla.
+- **Nessun test chiama il backend**: `fetch` viene sostituito con risposte preparate (`vi.stubGlobal`), perché è il confine verso il server. L'indirizzo del backend nei test è finto (`http://backend.test`), così un mock dimenticato fallisce subito invece di raggiungere un server vero.
 
 ## Risoluzione dei problemi
 

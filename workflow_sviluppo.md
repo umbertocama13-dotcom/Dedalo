@@ -12,6 +12,7 @@ Stato al 16/09/2026: **v2 completa** e **app desktop per Windows costruita**. Ba
 
 - [Fase 1 — Dedalo come prodotto (piano in update.md)](#fase-1--dedalo-come-prodotto)
   - [1.1 Migrazioni dello schema](#11-migrazioni-dello-schema)
+  - [Test del frontend](#test-del-frontend)
 - [Parte 0 — App desktop per Windows](#parte-0--app-desktop-per-windows)
 
 - [Parte 1 — v2: ricerca semantica, conversazione, interfaccia esperto, CSV](#parte-1--v2)
@@ -88,6 +89,20 @@ Nel pacchetto PyInstaller le migrazioni sono incluse come **file** (`env.py`, `v
 - **Build Windows non rifatta**: l'inclusione delle migrazioni nel pacchetto è testata su Linux con una cartella di risorse finta, non con l'eseguibile PyInstaller. Va verificata alla prossima build (voce aggiunta alla checklist di `packaging/windows/BUILD.md`).
 - La suite leggera impiega circa 20 secondi in più: i test di migrazione su MySQL eliminano e ricreano le tabelle a ogni test.
 - Le costanti `EXPECTED_*` in `tests/test_migrations.py` descrivono lo schema all'ultima revisione: ogni nuova migrazione che cambia lo schema deve aggiornarle (voluto: un cambiamento di schema non passa inosservato).
+
+## Test del frontend
+
+Introdotti prima delle nuove pagine della Fase 1, come deciso nel piano: ogni punto successivo aggiunge schermate, e senza test le si verificherebbe solo a mano.
+
+- **Vitest** invece di Jest: usa la stessa configurazione di Vite (`vite.config.js`, sezione `test`), quindi JSX e import funzionano senza una seconda configurazione (Babel) da tenere allineata. Le API (`describe`, `it`, `expect`, `vi`) sono quasi identiche a Jest, quindi la documentazione e i tutorial di Jest restano utili.
+- **React Testing Library** + `user-event`: i test cercano gli elementi come li vede l'utente (etichetta, ruolo, testo: `getByLabelText("Username")`) e simulano digitazione e clic veri, invece di leggere lo stato interno dei componenti. Se un refactoring non cambia ciò che l'utente vede, i test non si rompono.
+- **jsdom** come ambiente: un browser simulato in Node, sufficiente per componenti e servizi. *Scartato happy-dom*: più veloce ma meno fedele; *scartati per ora i test nel browser vero* (Playwright): più lenti e richiedono browser installati, da valutare per i flussi completi.
+- **Mock solo di `fetch`**, il confine verso il backend (stessa regola dei test Python). L'indirizzo `http://backend.test` impostato nella configurazione dei test fa fallire subito un mock dimenticato.
+- **Globals spenti**: ogni file importa `describe/it/expect` da `vitest`, così si vede da dove arriva ogni funzione. La conseguenza è che la pulizia dopo ogni test (smontare i componenti, svuotare `sessionStorage`, ripristinare `fetch`) va fatta esplicitamente in `vitest.setup.js`.
+- **Versioni**: fissate esatte in `package.json`, scegliendo per ciascun pacchetto l'ultima versione pubblicata da almeno due settimane (alcune "latest" erano uscite il giorno stesso): una precauzione contro pacchetti compromessi appena pubblicati.
+- Primi test: il servizio `api.js` (token, query string, errori 0/400/401, report CSV), `LoginForm`, `ChatInput`. I componenti esistenti non ancora coperti si testano quando un punto del piano li modifica.
+
+**Limite noto (preesistente):** `npm audit` segnala due vulnerabilità alte in `vite` 8.3.0 e `source-map-js`, già presenti prima di questo lavoro. Riguardano il server di sviluppo (`npm run dev`), non la build servita agli utenti. Si correggono aggiornando Vite (`npm audit fix`), da fare come modifica a sé.
 
 ---
 
@@ -526,7 +541,7 @@ Distacco tra le prime due ipotesi con sintomi diversi, sulle frasi della fixture
 14. **Nessuna cronologia delle modifiche** alla knowledge base: una diagnosi modificata o eliminata non si recupera.
 15. **Token non revocabile** prima della scadenza, **token in `sessionStorage`** leggibile da JavaScript, **nessun rate limiting** sul login, **credenziali demo** nel seed (invariati dalla v1).
 16. **Messaggi di errore del backend in inglese**, tranne l'import CSV.
-17. **Nessun test automatico del frontend**: build, lint e prove manuali.
+17. ~~Nessun test automatico del frontend~~: introdotti Vitest e React Testing Library (vedi *Fase 1 → Test del frontend*); i componenti esistenti sono coperti solo in parte.
 18. **`requirements.txt` fissa `torch==2.14.0+cpu`**, che richiede l'installazione preventiva dall'indice CPU.
 19. Warning di deprecazione `httpx2` di Starlette nei test; file del template Vite non tracciati e favicon di Vite ancora presenti.
 
