@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     # Developer-only correction of the plant and line set at installation (server only).
     # Empty = no change. When set and different from the database, the existing rows are
     # updated at startup, keeping their id (see installation_service.sync_from_settings).
+    # Cosine similarity from which the CSV preview flags two symptoms as near duplicates.
+    # A first value, to be calibrated on the customer's real texts.
+    import_duplicate_threshold: float = Field(default=0.92, ge=0.0, le=1.0)
+
     # Failed logins of the same username from which a warning is shown (it never blocks).
     login_warn_threshold: int = Field(default=5, ge=1)
 

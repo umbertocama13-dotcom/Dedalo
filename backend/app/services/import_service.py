@@ -14,8 +14,10 @@ from fastapi import HTTPException, status
 from sqlalchemy import Connection
 
 from app.repositories import catalog_repository, components_repository, diagnostics_repository, history_repository
-from app.schemas.knowledge_base import ImportReport, ImportRowError
+from app.schemas.knowledge_base import ImportReport, ImportRowError, ImportRowWarning
 from app.services.csv_service import CsvRow, parse_diagnostics_csv
+from app.services.duplicate_check import find_near_duplicates
+from app.services.embeddings.embedding_cache import EmbeddingCache
 
 MAX_FILE_BYTES = 2_000_000
 
@@ -31,7 +33,14 @@ _EDITABLE_FIELDS = (
 )
 
 
-def import_diagnostics_csv(connection: Connection, data: bytes, created_by: int, dry_run: bool) -> ImportReport:
+def import_diagnostics_csv(
+    connection: Connection,
+    data: bytes,
+    created_by: int,
+    dry_run: bool,
+    embedding_cache: EmbeddingCache | None = None,
+    duplicate_threshold: float = 0.92,
+) -> ImportReport:
     """Validates a CSV file and, unless it is a dry run, writes it.
 
     Args:
@@ -39,6 +48,9 @@ def import_diagnostics_csv(connection: Connection, data: bytes, created_by: int,
         data: Raw CSV file content.
         created_by: Id of the expert importing the file, stored on new rows.
         dry_run: If True, only report what would change.
+        embedding_cache: When given, near-duplicate symptoms are reported as warnings
+            (the setup's sample data passes None: nothing to check there).
+        duplicate_threshold: Cosine similarity from which two symptoms are flagged.
 
     Returns:
         The report. ``applied`` is True only when the rows were written.
@@ -77,8 +89,23 @@ def import_diagnostics_csv(connection: Connection, data: bytes, created_by: int,
             unchanged += 1
 
     errors.sort(key=lambda error: error.line)
+    warnings: list[ImportRowWarning] = []
+    if embedding_cache is not None:
+        file_ids = {row.id for row in parsed.rows if row.id is not None}
+        # A row updating diagnostic N is not compared with the old text of N itself.
+        others = [(diagnostic_id, row["symptom_description"]) for diagnostic_id, row in existing.items() if diagnostic_id not in file_ids]
+        file_rows = [(row.line, row.symptom_description) for row in parsed.rows]
+        warnings = [
+            ImportRowWarning(line=item.line, symptom=item.symptom, similar_to=item.similar_to, source=item.source, similarity=item.similarity)
+            for item in find_near_duplicates(embedding_cache, file_rows, others, duplicate_threshold)
+        ]
     report = ImportReport(
-        applied=False, to_create=len(to_create), to_update=len(to_update), unchanged=unchanged, errors=errors
+        applied=False,
+        to_create=len(to_create),
+        to_update=len(to_update),
+        unchanged=unchanged,
+        errors=errors,
+        warnings=warnings,
     )
     if dry_run:
         return report

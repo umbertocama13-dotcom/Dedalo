@@ -3,9 +3,9 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response, UploadFile, status
+from fastapi import APIRouter, Query, Request, Response, UploadFile, status
 
-from app.dependencies import CurrentUser, DbConnection, ExpertUser
+from app.dependencies import AppSettings, CurrentUser, DbConnection, ExpertUser
 from app.schemas.common import MessageResponse
 from app.schemas.knowledge_base import DiagnosticIn, DiagnosticOut, HistoryEntryOut, ImportReport
 from app.services import import_service
@@ -47,16 +47,29 @@ def download_import_template(_: ExpertUser, connection: DbConnection) -> Respons
 
 @router.post("/import", response_model=ImportReport)
 def import_diagnostics(
-    expert: ExpertUser, connection: DbConnection, file: UploadFile, dry_run: bool = True
+    expert: ExpertUser,
+    connection: DbConnection,
+    settings: AppSettings,
+    request: Request,
+    file: UploadFile,
+    dry_run: bool = True,
 ) -> ImportReport:
     """Imports diagnostics from a CSV file (expert only).
 
     With dry_run=true (the default) nothing is written and the report shows what would
     change. With dry_run=false the file is written only if it has no errors (otherwise 400).
+    Near-duplicate symptoms are reported as warnings and never block the import.
     """
     # One byte more than the limit is enough to know the file is too large without reading all of it.
     data = file.file.read(import_service.MAX_FILE_BYTES + 1)
-    return import_service.import_diagnostics_csv(connection, data, created_by=expert.id, dry_run=dry_run)
+    return import_service.import_diagnostics_csv(
+        connection,
+        data,
+        created_by=expert.id,
+        dry_run=dry_run,
+        embedding_cache=request.app.state.embedding_cache,
+        duplicate_threshold=settings.import_duplicate_threshold,
+    )
 
 
 @router.get("/{diagnostic_id}", response_model=DiagnosticOut)

@@ -332,7 +332,7 @@ Link **Report** nella barra in alto.
 - **Indicatori** (filtri per periodo, famiglia, stazione): consultazioni, quota per esito, quota "nessun dato", diagnosi più usate (indicate come soluzione) e diagnosi convalidate mai usate. Comprendono anche le ricerche già eliminate, tramite i contatori d'uso.
 - **Ricerche da analizzare**: di default solo quelle **senza risposta sicura** ("nessun dato" o confidenza bassa), cioè i buchi della knowledge base. Togliendo la spunta compaiono tutte.
 - **Crea diagnosi da questa ricerca**: apre il form con il sintomo scritto dall'operatore; al salvataggio (con la domanda di convalida) la ricerca viene conteggiata ed **eliminata** nella stessa operazione. **Scarta**: la conteggia e la elimina senza creare nulla.
-- **Esporta in CSV** prima di eliminare: delle ricerche eliminate restano solo i conteggi, senza i testi (utili per ricalibrare le soglie).
+- **Esporta in CSV** prima di eliminare (il CSV serve anche alla [calibrazione con i dati reali](#con-i-dati-reali-di-un-cliente)): delle ricerche eliminate restano solo i conteggi, senza i testi (utili per ricalibrare le soglie).
 
 ### Utenti, password e catalogo
 
@@ -374,6 +374,10 @@ Link **Impianti** nella barra in alto.
 | `recommended_solution` | sì | la procedura da seguire |
 | `validation_status` | no | `validated` = proposta subito in chat; `draft` o vuota = **in revisione**. Un file **senza** questa colonna carica tutte le righe (nuove e modificate) in revisione: un caricamento in blocco va controllato prima di arrivare agli operatori |
 | `component_code` | no | codice di un componente della pagina Impianti (maiuscole e minuscole non contano): collega la diagnosi a quella macchina. Vuota = valida per tutte le macchine. Un codice inesistente o disattivato è un errore. Un file **senza** questa colonna (export precedenti) non cambia i collegamenti già fatti |
+
+### Caricamento iniziale
+
+Per il primo caricamento con gli esperti c'è un modello di intervista, un componente alla volta: [database/modello_intervista.md](database/modello_intervista.md). L'anteprima (**Controlla file**) segnala i **sintomi quasi uguali** a un altro del file o della knowledge base (per esempio "il nastro si ferma" / "il nastro si ferma spesso"): se sono lo stesso sintomo va usata la stessa dicitura esatta. Sono solo avvisi, non bloccano l'import.
 
 ### Regole
 
@@ -484,6 +488,7 @@ Template commentato in [backend/.env.example](backend/.env.example). Le variabil
 | `EMBEDDING_MODEL` | `nickprock/sentence-bert-base-italian-xxl-uncased` | modello di embedding locale |
 | `ONNX_MODEL_DIR` | `backend/models/sentence-bert-base-italian-xxl-uncased` | cartella del modello esportato, solo con `EMBEDDING_BACKEND=onnx` |
 | `SAMPLE_DIAGNOSTICS_CSV` | vuota | CSV proposto come dati di esempio al primo avvio (vuota = opzione non disponibile) |
+| `IMPORT_DUPLICATE_THRESHOLD` | `0.92` | somiglianza (0-1) da cui l'anteprima dell'import segnala due sintomi quasi uguali; solo avvisi, da calibrare sui testi reali |
 | `LOGIN_WARN_THRESHOLD` | `5` | tentativi falliti con lo stesso username dopo i quali compare l'avviso (non blocca mai) |
 | `LOG_USER_ID` | `true` | `false` = il registro delle consultazioni non salva chi ha fatto la ricerca (opzione privacy) |
 | `PLANT_CODE`, `PLANT_NAME`, `LINE_CODE`, `LINE_NAME` | vuote | **solo sviluppatore, solo server**: correggono stabilimento e linea impostati all'installazione. All'avvio, se diversi dal database, aggiornano le righe esistenti (stesso id) e lo scrivono nel log. Non creano mai la linea. Ignorate dall'app desktop |
@@ -683,7 +688,24 @@ cd backend
 .venv/bin/python -m scripts.evaluate_matching --models intfloat/multilingual-e5-base --details
 ```
 
-Stampa il confronto con il motore v1, la tabella soglia per soglia, la distribuzione nelle tre fasce, la calibrazione delle probabilità e i distacchi tra le prime ipotesi. Con dati reali: aggiungi frasi alla fixture, rilancia e aggiorna le soglie in `.env`.
+Stampa il confronto con il motore v1, la tabella soglia per soglia, la distribuzione nelle tre fasce, la calibrazione delle probabilità e i distacchi tra le prime ipotesi.
+
+#### Con i dati reali di un cliente
+
+Le soglie predefinite sono calibrate sulle 60 frasi di esempio. Con un cliente si ricalibrano sulle ricerche vere, quelle marcate **Risolto** con l'ipotesi giusta:
+
+```bash
+cd backend
+# 1. fixture del cliente dalle ricerche ancora registrate e/o dai CSV esportati dalla pagina Report
+.venv/bin/python -m scripts.export_calibration_fixture --from-log --from-csv dedalo_consultazioni.csv \
+    --output ../calibrazione/cliente.json
+# 2. valutazione sul database del cliente (quello con le sue diagnosi)
+.venv/bin/python -m scripts.evaluate_matching --fixture ../calibrazione/cliente.json --database dedalo
+```
+
+- La fixture di esempio dei test non viene mai toccata (lo script rifiuta di sovrascriverla). La cartella `calibrazione/` è esclusa da Git: contiene le frasi degli operatori.
+- Entrano solo le ricerche *Risolto* con la diagnosi indicata; gli altri esiti non dicono con certezza se la diagnosi giusta c'era.
+- Quando ricalibrare: a ogni blocco consistente di nuove diagnosi, oppure ogni circa 200 nuove ricerche risolte. Aggiorna le soglie in `.env` (o `docker/.env`) e annota data e valori nel registro delle calibrazioni (vedi [DEPLOY.md](DEPLOY.md#10-registro-delle-calibrazioni)).
 
 ### Frontend
 

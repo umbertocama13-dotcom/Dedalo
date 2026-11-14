@@ -109,7 +109,19 @@ Dedalo registra ogni conversazione della chat: testi scritti dagli operatori, ip
 2. Avvia una volta Dedalo su quella macchina, così il modello finisce nel volume `model-cache`; esporta il volume (per esempio `docker run --rm -v <progetto>_model-cache:/m -v "$PWD":/out alpine tar czf /out/model-cache.tgz -C /m .`).
 3. Sul server: `docker load` delle immagini, ricrea il volume dal `.tgz`, poi `docker compose --env-file docker/.env up -d` (senza `--build`).
 
-## 9. Comandi utili
+## 9. Calibrazione sui dati reali
+
+Le soglie del matching (`SEMANTIC_*`, `DISAMBIGUATION_SCORE_GAP`, `PROBABILITY_*`) sono calibrate sulle frasi di esempio. Con l'uso, si ricalibrano sulle ricerche vere del cliente: procedura nel [README](README.md#con-i-dati-reali-di-un-cliente). I nuovi valori vanno in `docker/.env` (aggiungendo le variabili, con i nomi di `backend/.env.example`), poi `docker compose --env-file docker/.env up -d`.
+
+## 10. Registro delle calibrazioni
+
+Ogni installazione tiene qui, nella propria copia, data e valori di ogni calibrazione, così si sa sempre su quali dati poggiano le soglie in uso.
+
+| Data | Casi della fixture | `SEMANTIC_RECALL_THRESHOLD` | `SEMANTIC_MATCH_THRESHOLD` | `DISAMBIGUATION_SCORE_GAP` | `PROBABILITY_TEMPERATURE` | `PROBABILITY_UNKNOWN_SCORE` | Note |
+|---|---|---|---|---|---|---|---|
+| (installazione) | 60 di esempio | 0.50 | 0.65 | 0.05 | 0.03 | 0.60 | valori predefiniti |
+
+## 11. Comandi utili
 
 | Cosa | Comando |
 |---|---|

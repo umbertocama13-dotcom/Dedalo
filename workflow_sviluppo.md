@@ -18,6 +18,7 @@ Stato al 16/09/2026: **v2 completa** e **app desktop per Windows costruita**. Ba
   - [1.5 Tracciabilità e validazione](#15-tracciabilità-e-validazione)
   - [1.6 Utenti, catalogo e installazione server](#16-utenti-catalogo-e-installazione-server)
   - [1.4 Report](#14-report)
+  - [1.7 Calibrazione e 1.8 Caricamento assistito](#17-calibrazione-e-18-caricamento-assistito)
 - [Parte 0 — App desktop per Windows](#parte-0--app-desktop-per-windows)
 
 - [Parte 1 — v2: ricerca semantica, conversazione, interfaccia esperto, CSV](#parte-1--v2)
@@ -235,6 +236,29 @@ CRUD di famiglie e fasi per l'esperto. L'eliminazione controlla prima i riferime
 
 - Una diagnosi eliminata dopo essere stata usata resta nei conteggi delle "più usate" senza testo (mostrata come "diagnosi eliminata").
 - L'elenco delle ricerche non è paginato: va bene finché gli esperti le smaltiscono con regolarità.
+
+## 1.7 Calibrazione e 1.8 Caricamento assistito
+
+### 1.7 Calibrazione sui dati reali
+
+- **`scripts/export_calibration_fixture.py`** costruisce la fixture del cliente da due fonti: le sessioni ancora nel registro, e i CSV esportati dalla pagina Report prima di eliminarle. I CSV hanno nomi e codici, non id: famiglia, fase e macchina si risolvono sul database dell'installazione. Un test verifica che le due fonti diano lo stesso caso.
+- **Solo le ricerche *Risolto* con la diagnosi indicata** diventano casi (`match`). *Scartato* trasformare gli altri esiti in casi `no_match`: "non risolto" o "esperto chiamato" non dicono che la diagnosi giusta non esistesse, e casi sbagliati sposterebbero le soglie nella direzione sbagliata.
+- **La fixture di esempio non si sovrascrive** (lo script lo rifiuta) e i file del cliente vanno in `calibrazione/`, esclusa da Git perché contiene le frasi degli operatori.
+- `evaluate_matching.py` accetta `--fixture`, e i casi possono indicare la macchina (stesso filtro della chat). Provato davvero con il modello reale su una fixture esterna di due casi.
+- **Data e valori** di ogni calibrazione: tabella in `DEPLOY.md` (*Registro delle calibrazioni*), da tenere nella copia di ogni installazione.
+
+### 1.8 Caricamento iniziale assistito
+
+- **Modello di intervista** (`database/modello_intervista.md`): un componente alla volta, sintomo con le parole dell'operatore, una riga per causa alternativa con la stessa dicitura, e la regola su famiglia vuota per i guasti di tutta la linea.
+- **Sintomi quasi duplicati nell'anteprima**, con gli stessi embedding del matching (decisione del piano), quindi anche le parafrasi. Si confronta ogni riga del file con la knowledge base e con le altre righe del file. Non si segnalano i testi uguali a meno di maiuscole e spazi (sono la "stessa dicitura" voluta), né una riga con la vecchia versione della diagnosi che sta aggiornando. Sono **avvisi**, mai errori.
+- Calcolo in **un solo batch** grazie alla cache: i sintomi già noti non vengono ricalcolati.
+- Soglia `IMPORT_DUPLICATE_THRESHOLD` (0,92): **è un primo valore, non calibrato**. Va scelta guardando gli avvisi su un file vero.
+- Il caricamento in blocco entra come bozza: fatto nel punto 1.5.
+
+### Limiti
+
+- **Nessun indicatore di avanzamento** per l'anteprima dei file grandi, a differenza di quanto chiedeva il piano. Il controllo avviene in un'unica richiesta: un avanzamento reale richiederebbe un lavoro in background con interrogazioni periodiche (più tabelle o stato in memoria). Su 5000 righe (il massimo) il calcolo degli embedding richiede qualche decina di secondi su CPU; l'interfaccia mostra il pulsante in attesa.
+- Con molte righe il confronto è quadratico (ogni riga con tutte le altre): ancora rapido a 5000 righe con numpy, ma da rivedere se il limite crescesse.
 
 ---
 

@@ -5,6 +5,11 @@ Run from the backend/ folder, against a database loaded with database/seed.sql:
     .venv/bin/python -m scripts.evaluate_matching
     .venv/bin/python -m scripts.evaluate_matching --models intfloat/multilingual-e5-base --details
 
+With real data of a customer (fixture written by scripts/export_calibration_fixture.py),
+against that customer's database:
+
+    .venv/bin/python -m scripts.evaluate_matching --fixture ../calibrazione/cliente.json --database dedalo
+
 Sections:
 1. v1 baseline: fuzzy matcher with threshold 0.80.
 2. For every model, with and without the fuzzy score, one row per threshold:
@@ -60,7 +65,7 @@ def load_candidates(database: str, cases: Sequence[dict[str, Any]]) -> dict[str,
                 case["id"]: [
                     MatchCandidate(**row)
                     for row in diagnostics_repository.list_candidates(
-                        connection, case["family_id"], case["cycle_phase_id"]
+                        connection, case["family_id"], case["cycle_phase_id"], case.get("machine_asset_id")
                     )
                 ]
                 for case in cases
@@ -218,6 +223,12 @@ def main() -> None:
     settings = get_settings()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--database", default=settings.db_test_name, help="database loaded with seed.sql")
+    parser.add_argument(
+        "--fixture",
+        type=Path,
+        default=FIXTURE,
+        help="queries to evaluate (default: the example of the tests; a customer's file from export_calibration_fixture)",
+    )
     parser.add_argument("--models", nargs="+", default=[settings.embedding_model])
     parser.add_argument("--top-k", type=int, default=settings.max_candidates)
     parser.add_argument("--details", action="store_true", help="print the scores of every query")
@@ -229,7 +240,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    cases = json.loads(FIXTURE.read_text(encoding="utf-8"))["queries"]
+    cases = json.loads(args.fixture.read_text(encoding="utf-8"))["queries"]
     candidates = load_candidates(args.database, cases)
 
     baseline, _ = run_queries(FuzzyMatcher(threshold=0.0, max_results=100), cases, candidates)

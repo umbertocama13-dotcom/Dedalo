@@ -124,6 +124,26 @@ function ImportReport({ report }) {
           </ul>
         </>
       )}
+      {report.warnings?.length > 0 && (
+        <>
+          <p className="hint">
+            {report.warnings.length === 1 ? "1 sintomo quasi uguale" : `${report.warnings.length} sintomi quasi uguali`} a
+            un altro: se indicano lo stesso sintomo, usa la stessa dicitura esatta (righe con lo stesso sintomo = cause
+            alternative). Non bloccano l'import.
+          </p>
+          <ul className="report-warnings">
+            {report.warnings.map((warning) => (
+              <li key={`${warning.line}-${warning.source}`}>
+                Riga {warning.line}: «{warning.symptom}» somiglia a «{warning.similar_to}» (
+                {warning.source.startsWith("file:")
+                  ? `riga ${warning.source.slice(5)} del file`
+                  : `diagnosi ${warning.source.slice(10)}`}
+                , {Math.round(warning.similarity * 100)}%)
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }

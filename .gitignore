@@ -50,3 +50,6 @@ Thumbs.db
 # Server install: the customer's certificate and the database backups
 docker/nginx/certs/
 backups/
+
+# Calibration fixtures of a customer: they contain the operators' sentences
+calibrazione/

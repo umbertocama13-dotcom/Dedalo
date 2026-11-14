@@ -89,6 +89,16 @@ class ImportRowError(BaseModel):
     message: str
 
 
+class ImportRowWarning(BaseModel):
+    """A symptom of the file very similar, but not equal, to another one: it does not block the import."""
+
+    line: int
+    symptom: str
+    similar_to: str
+    source: str
+    similarity: float
+
+
 class ImportReport(BaseModel):
     """Outcome of a CSV import, both for the preview and for the real import."""
 
@@ -97,3 +107,4 @@ class ImportReport(BaseModel):
     to_update: int
     unchanged: int
     errors: list[ImportRowError]
+    warnings: list[ImportRowWarning] = []
