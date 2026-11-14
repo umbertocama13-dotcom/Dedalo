@@ -83,11 +83,54 @@ EXPECTED_COLUMNS = {
         ("created_at", False),
         ("updated_at", False),
     ],
+    "diagnosis_sessions": [
+        ("id", False),
+        ("conversation_id", False),
+        ("user_id", True),
+        ("family_id", True),
+        ("cycle_phase_id", True),
+        ("station_asset_id", True),
+        ("machine_asset_id", True),
+        ("started_at", False),
+        ("last_status", False),
+        ("last_confidence", True),
+        ("outcome", False),
+        ("resolved_diagnostic_id", True),
+        ("outcome_note", True),
+        ("outcome_updated_at", True),
+        ("closed_at", True),
+    ],
+    "diagnosis_turns": [
+        ("id", False),
+        ("session_id", False),
+        ("turn_index", False),
+        ("operator_text", False),
+        ("status", False),
+        ("confidence", True),
+        ("mode", False),
+        ("ai_fallback", False),
+        ("hypotheses_json", False),
+        ("unknown_probability", True),
+        ("created_at", False),
+    ],
+    "usage_counters": [
+        ("id", False),
+        ("stat_date", False),
+        ("family_id", False),
+        ("cycle_phase_id", False),
+        ("line_asset_id", False),
+        ("station_asset_id", False),
+        ("outcome", False),
+        ("last_status", False),
+        ("last_confidence", False),
+        ("resolved_diagnostic_id", False),
+        ("session_count", False),
+    ],
 }
 # The four tables of a v2 database, before the migrations existed.
 LEGACY_TABLES = ("cycle_phases", "diagnostics", "product_families", "users")
 # Tables created by revisions after the baseline, children before parents.
-NEW_TABLES_CHILD_FIRST = ("components", "assets")
+NEW_TABLES_CHILD_FIRST = ("usage_counters", "diagnosis_turns", "diagnosis_sessions", "components", "assets")
 # name -> (table, columns, referred table, referred columns, ON DELETE, ON UPDATE)
 EXPECTED_FOREIGN_KEYS = {
     "fk_cycle_phases_family": ("cycle_phases", ["family_id"], "product_families", ["id"], "RESTRICT", "CASCADE"),
@@ -104,6 +147,20 @@ EXPECTED_FOREIGN_KEYS = {
     "fk_diagnostics_component": ("diagnostics", ["component_id"], "components", ["id"], "RESTRICT", "RESTRICT"),
     "fk_assets_parent": ("assets", ["parent_id"], "assets", ["id"], "RESTRICT", "RESTRICT"),
     "fk_components_asset": ("components", ["asset_id"], "assets", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_diagnosis_sessions_user": ("diagnosis_sessions", ["user_id"], "users", ["id"], "SET NULL", "CASCADE"),
+    "fk_diagnosis_sessions_family": ("diagnosis_sessions", ["family_id"], "product_families", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_diagnosis_sessions_phase": ("diagnosis_sessions", ["cycle_phase_id"], "cycle_phases", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_diagnosis_sessions_station": ("diagnosis_sessions", ["station_asset_id"], "assets", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_diagnosis_sessions_machine": ("diagnosis_sessions", ["machine_asset_id"], "assets", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_diagnosis_sessions_resolved": (
+        "diagnosis_sessions",
+        ["resolved_diagnostic_id"],
+        "diagnostics",
+        ["id"],
+        "SET NULL",
+        "CASCADE",
+    ),
+    "fk_diagnosis_turns_session": ("diagnosis_turns", ["session_id"], "diagnosis_sessions", ["id"], "CASCADE", "CASCADE"),
 }
 EXPECTED_UNIQUE_CONSTRAINTS = {
     "uq_users_username": ("users", ["username"]),
@@ -112,6 +169,22 @@ EXPECTED_UNIQUE_CONSTRAINTS = {
     "uq_cycle_phases_id_family": ("cycle_phases", ["id", "family_id"]),
     "uq_assets_code": ("assets", ["code"]),
     "uq_components_code": ("components", ["code"]),
+    "uq_diagnosis_sessions_conversation": ("diagnosis_sessions", ["conversation_id"]),
+    "uq_diagnosis_turns_session_index": ("diagnosis_turns", ["session_id", "turn_index"]),
+    "uq_usage_counters_dimensions": (
+        "usage_counters",
+        [
+            "stat_date",
+            "family_id",
+            "cycle_phase_id",
+            "line_asset_id",
+            "station_asset_id",
+            "outcome",
+            "last_status",
+            "last_confidence",
+            "resolved_diagnostic_id",
+        ],
+    ),
 }
 EXPECTED_INDEXES = {
     "idx_diagnostics_context": ("diagnostics", ["family_id", "cycle_phase_id"]),
@@ -120,11 +193,21 @@ EXPECTED_INDEXES = {
     "idx_diagnostics_component": ("diagnostics", ["component_id"]),
     "idx_assets_parent": ("assets", ["parent_id"]),
     "idx_components_asset": ("components", ["asset_id"]),
+    "idx_diagnosis_sessions_started": ("diagnosis_sessions", ["started_at"]),
+    "idx_diagnosis_sessions_user": ("diagnosis_sessions", ["user_id"]),
+    "idx_diagnosis_sessions_family": ("diagnosis_sessions", ["family_id"]),
+    "idx_diagnosis_sessions_phase": ("diagnosis_sessions", ["cycle_phase_id"]),
+    "idx_diagnosis_sessions_station": ("diagnosis_sessions", ["station_asset_id"]),
+    "idx_diagnosis_sessions_machine": ("diagnosis_sessions", ["machine_asset_id"]),
+    "idx_diagnosis_sessions_resolved": ("diagnosis_sessions", ["resolved_diagnostic_id"]),
 }
 EXPECTED_CHECKS = {
     ("users", "chk_users_role"),
     ("diagnostics", "chk_diagnostics_phase_requires_family"),
     ("assets", "chk_assets_type"),
+    ("diagnosis_sessions", "chk_diagnosis_sessions_outcome"),
+    ("diagnosis_sessions", "chk_diagnosis_sessions_status"),
+    ("diagnosis_sessions", "chk_diagnosis_sessions_confidence"),
 }
 # MySQL needs no CHECK here: the column is SMALLINT UNSIGNED.
 EXPECTED_SQLITE_ONLY_CHECKS = {("cycle_phases", "chk_cycle_phases_phase_number")}
@@ -206,18 +289,22 @@ def _build_legacy_database(settings: Settings, engine: Engine) -> None:
     The legacy schema file drops and recreates the four tables and the newer tables are
     dropped, so this also works on a database the migrations have already been run on.
     """
+    # Tables added by later revisions did not exist in v2. Dropped first: some reference the v2
+    # tables, which the legacy script drops and recreates.
     with engine.begin() as connection:
         connection.execute(text(f"DROP TABLE IF EXISTS {VERSION_TABLE}"))
+        # diagnostics (a v2 table, dropped later by the legacy script) references components.
+        if settings.db_backend == "mysql":
+            connection.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+        for table in NEW_TABLES_CHILD_FIRST:
+            connection.execute(text(f"DROP TABLE IF EXISTS {table}"))
+        if settings.db_backend == "mysql":
+            connection.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
     scripts = [LEGACY_DIR / f"schema_{settings.db_backend}.sql", LEGACY_DIR / "seed_catalog.sql", LEGACY_DIR / "seed.sql"]
     if settings.db_backend == "sqlite":
         run_sqlite_scripts(engine, scripts)
     else:
         run_mysql_test_scripts(settings, scripts)
-    # Tables added by later revisions did not exist in v2. Dropped after the legacy script,
-    # which recreates diagnostics without its foreign key to components.
-    with engine.begin() as connection:
-        for table in NEW_TABLES_CHILD_FIRST:
-            connection.execute(text(f"DROP TABLE IF EXISTS {table}"))
 
 
 def _native_schema(engine: Engine) -> dict[str, Any]:

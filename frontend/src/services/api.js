@@ -179,7 +179,7 @@ export function getPhases(familyId) {
  * One turn of the diagnosis conversation. The backend keeps no state: the whole
  * history and the hypotheses excluded by the operator are sent every time.
  */
-export function diagnose({ familyId, cyclePhaseId, stationId, machineId, messages, excludedIds }) {
+export function diagnose({ conversationId, familyId, cyclePhaseId, stationId, machineId, messages, excludedIds }) {
   return request("/diagnosis", {
     method: "POST",
     json: {
@@ -190,8 +190,14 @@ export function diagnose({ familyId, cyclePhaseId, stationId, machineId, message
       machine_asset_id: machineId,
       messages,
       excluded_diagnostic_ids: excludedIds,
+      conversation_id: conversationId,
     },
   });
+}
+
+/** Stores (or overwrites) how a logged conversation ended. */
+export function saveOutcome(conversationId, outcome) {
+  return request(`/diagnosis/sessions/${conversationId}/outcome`, { method: "POST", json: outcome });
 }
 
 export function listDiagnostics({ familyId, cyclePhaseId, search } = {}) {

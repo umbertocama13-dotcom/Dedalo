@@ -10,7 +10,7 @@ Error messages are in Italian because the expert reads them directly.
 
 import csv
 import io
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -88,11 +88,24 @@ def export_diagnostics_csv(rows: Iterable[Mapping[str, Any]]) -> bytes:
     Returns:
         The file content: UTF-8 with BOM, semicolon separated, one header line.
     """
+    return export_rows_csv(CSV_COLUMNS, rows)
+
+
+def export_rows_csv(columns: Sequence[str], rows: Iterable[Mapping[str, Any]]) -> bytes:
+    """Writes any rows as an Excel-friendly CSV, with the same rules as the diagnostics export.
+
+    Args:
+        columns: Header, also the keys read from each row; a missing key or None is an empty cell.
+        rows: Rows to write.
+
+    Returns:
+        The file content: UTF-8 with BOM, semicolon separated, cells protected against formulas.
+    """
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
-    writer.writerow(CSV_COLUMNS)
+    writer.writerow(columns)
     for row in rows:
-        writer.writerow([_protect_formula("" if row.get(column) is None else str(row[column])) for column in CSV_COLUMNS])
+        writer.writerow([_protect_formula("" if row.get(column) is None else str(row[column])) for column in columns])
     return buffer.getvalue().encode("utf-8-sig")
 
 

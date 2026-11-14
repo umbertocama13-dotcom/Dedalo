@@ -75,7 +75,8 @@ describe("ComponentPicker", () => {
 
     expect(onCreateComponent).toHaveBeenCalledWith({ asset_id: 9, code: "STAMPO-10", name: "Stampo" });
     expect(onChange).toHaveBeenCalledWith(7);
-  });
+    // Many simulated keystrokes: the default 5 s is too short when all test files run together.
+  }, 20000);
 
   it("asks to set plant and line first when the line is missing", async () => {
     renderPicker({ assets: [] });

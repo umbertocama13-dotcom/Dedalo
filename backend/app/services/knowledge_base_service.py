@@ -11,7 +11,7 @@ from sqlalchemy import Connection
 
 from app.repositories import catalog_repository, diagnostics_repository
 from app.schemas.knowledge_base import DiagnosticIn, DiagnosticOut
-from app.services import csv_service
+from app.services import consultation_log_service, csv_service
 from app.services.catalog_service import validate_family_phase
 from app.services.component_service import validate_diagnostic_component
 
@@ -56,24 +56,35 @@ def get_diagnostic(connection: Connection, diagnostic_id: int) -> DiagnosticOut:
     return DiagnosticOut.model_validate(row)
 
 
-def create_diagnostic(connection: Connection, data: DiagnosticIn, created_by: int) -> DiagnosticOut:
-    """Creates a diagnostic.
+def create_diagnostic(
+    connection: Connection, data: DiagnosticIn, created_by: int, source_conversation_id: str | None = None
+) -> DiagnosticOut:
+    """Creates a diagnostic, optionally from a logged search that is then deleted.
+
+    With ``source_conversation_id`` the logged session is folded into the usage counters
+    and deleted in the same transaction as the creation: if one fails, neither happens.
 
     Args:
         connection: Open database connection.
         data: Validated diagnostic fields.
         created_by: Id of the expert creating it.
+        source_conversation_id: Logged conversation the diagnostic was written from.
 
     Returns:
         The stored diagnostic, including generated id, names and timestamps.
 
     Raises:
-        HTTPException: 404 if family, phase or component do not exist, 400 if the phase is
-            not part of the family or the component is deactivated.
+        HTTPException: 404 if family, phase, component or source conversation do not exist,
+            400 if the phase is not part of the family or the component is deactivated.
     """
+    if source_conversation_id is not None:
+        # Checked first, so a wrong id fails before anything is written.
+        consultation_log_service.get_session(connection, source_conversation_id)
     validate_family_phase(connection, data.family_id, data.cycle_phase_id)
     validate_diagnostic_component(connection, data.component_id)
     new_id = diagnostics_repository.insert_diagnostic(connection, **data.model_dump(), created_by=created_by)
+    if source_conversation_id is not None:
+        consultation_log_service.discard_session(connection, source_conversation_id)
     return get_diagnostic(connection, new_id)
 
 

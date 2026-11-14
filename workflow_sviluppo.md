@@ -14,6 +14,7 @@ Stato al 16/09/2026: **v2 completa** e **app desktop per Windows costruita**. Ba
   - [1.1 Migrazioni dello schema](#11-migrazioni-dello-schema)
   - [Test del frontend](#test-del-frontend)
   - [1.2 Anagrafica impianti e componenti](#12-anagrafica-impianti-e-componenti)
+  - [1.3 Registro delle consultazioni](#13-registro-delle-consultazioni)
 - [Parte 0 — App desktop per Windows](#parte-0--app-desktop-per-windows)
 
 - [Parte 1 — v2: ricerca semantica, conversazione, interfaccia esperto, CSV](#parte-1--v2)
@@ -129,6 +130,34 @@ Introdotti prima delle nuove pagine della Fase 1, come deciso nel piano: ogni pu
 - La correzione da `.env` su un database **senza** linea non fa nulla (solo un warning nel log): la linea nasce sempre dal setup.
 - Disattivare una stazione non disattiva le sue macchine: semplicemente non si possono più scegliere in chat (la stazione non compare). Non si possono creare macchine sotto una stazione disattivata.
 - Nessun test end-to-end nel browser: i flussi sono coperti da test dei componenti (Vitest) e delle API (pytest).
+
+## 1.3 Registro delle consultazioni
+
+**Problema.** `POST /diagnosis` era senza stato: nessuna traccia di cosa chiedono gli operatori, di quali diagnosi funzionano e di dove la knowledge base ha buchi (limite 12).
+
+### Scelte
+
+- **`conversation_id` generato dal client** (UUID v4) a ogni nuova conversazione, facoltativo: senza, la risposta è identica e non si scrive nulla. Il server resta senza stato per la conversazione (il client invia ancora tutta la cronologia); il registro è solo una traccia. Il frontend genera l'UUID con `crypto.getRandomValues`, perché `crypto.randomUUID` esiste solo in contesti sicuri (https o localhost) e un server su `http://192.168.x.x` non lo è.
+- **Tre tabelle** (migrazione `0004`): `diagnosis_sessions` (una per conversazione: contesto, utente, ultimo esito della ricerca, esito dato dall'operatore), `diagnosis_turns` (testo, stato, confidenza, modalità, ipotesi mostrate in JSON testuale, portabile sui due database), `usage_counters`.
+- **Il registro non fa mai fallire la diagnosi**: la scrittura avviene in un **savepoint** della transazione della richiesta. Un errore viene registrato nel log e annullato da solo, la risposta parte comunque. Testato forzando una chiave esterna inesistente.
+- **Esito modificabile**, sovrascrive (`outcome_updated_at`, `closed_at`). `resolved_diagnostic_id` è ammesso solo con `resolved`; se la diagnosi viene poi eliminata, il collegamento si azzera (`ON DELETE SET NULL`) invece di bloccare l'eliminazione.
+- **Eliminazione solo manuale**, una conversazione alla volta: `DELETE /diagnosis/sessions/{id}` oppure creando una diagnosi con `?source_conversation_id=`. In entrambi i casi la sessione viene prima **versata nei contatori** e poi eliminata nella stessa transazione. La creazione da ricerca controlla prima che la sessione esista: un id sbagliato fallisce prima di scrivere qualsiasi cosa, e un errore nella creazione lascia la sessione al suo posto (test dedicato).
+- **Contatori** (`usage_counters`): una riga per giorno, famiglia, fase, linea, stazione, esito, stato, confidenza e diagnosi risolutiva. I valori mancanti sono `0` / `'none'` invece di `NULL`, perché un `UNIQUE` considera diversi due `NULL` e l'upsert non troverebbe la riga. L'upsert è l'unico SQL diverso fra i due database (`ON DUPLICATE KEY UPDATE` / `ON CONFLICT ... DO UPDATE`), isolato in `sessions_repository.increment_counter`.
+- **Privacy**: `LOG_USER_ID=false` salva le sessioni senza utente.
+- **Export CSV** delle sessioni ancora presenti (una riga per turno), da usare prima di eliminare: i contatori non conservano i testi, che servono alla calibrazione (1.7).
+- **Indici creati uno per uno** nella migrazione: passati a `create_table`, SQLAlchemy li tiene in un insieme e li crea ogni volta in un ordine diverso, così due database identici mostravano un `SHOW CREATE TABLE` diverso. Indici espliciti anche sulle chiavi esterne, invece di lasciarli creare a MySQL con nomi suoi.
+
+### Tentativo che non ha funzionato: savepoint con il driver sqlite3
+
+Il primo test su SQLite ha mostrato sessioni **sopravvissute al rollback** del test. Il driver `sqlite3` di Python, nella modalità predefinita, apre una transazione solo prima di `INSERT/UPDATE/DELETE`. Il `SAVEPOINT` del registro arrivava prima di qualsiasi scrittura, quindi apriva una transazione propria e la confermava al rilascio, fuori dalla transazione della richiesta.
+
+Correzione (`app/db.py`): la ricetta della documentazione di SQLAlchemy. Il driver non gestisce più le transazioni (`isolation_level = None`), e SQLAlchemy emette `BEGIN` all'inizio di ogni transazione. Ora transazioni e savepoint si comportano come su MySQL, e anche il DDL è transazionale. Le migrazioni SQLite emettevano già un `BEGIN` esplicito: ora il `PRAGMA foreign_keys` (che va eseguito fuori dalla transazione) passa dalla connessione grezza del driver. La suite completa è passata su entrambi i database dopo la modifica.
+
+### Limiti
+
+- Chi conosce un `conversation_id` può registrare l'esito di quella conversazione: gli UUID non sono indovinabili e l'uso è su LAN, ma il controllo "solo l'autore" non c'è (con `LOG_USER_ID=false` non sarebbe nemmeno possibile).
+- Se un client riusa lo stesso `conversation_id` cambiando contesto, la sessione tiene il contesto del primo turno (l'interfaccia genera un id nuovo a ogni cambio).
+- I test delle migrazioni su MySQL crescono con ogni migrazione (ognuno ricrea le tabelle eseguendole tutte): la suite leggera ora impiega circa 4 minuti su questa macchina, contro i 2 di prima.
 
 ---
 
@@ -562,7 +591,7 @@ Distacco tra le prime due ipotesi con sintomi diversi, sulle frasi della fixture
 
 ### Gestione e sicurezza
 
-12. **Conversazione non salvata**: nessun registro e nessun feedback ("la soluzione ha funzionato?"). Non si possono misurare MTTD/MTTR né trovare i sintomi scoperti.
+12. ~~Conversazione non salvata~~: registro delle consultazioni ed esiti introdotti (vedi *Fase 1 → 1.3*).
 13. **Famiglie, fasi e utenti** non si gestiscono dall'interfaccia (SQL o Swagger). Eliminare una famiglia usata è bloccato dalle FK.
 14. **Nessuna cronologia delle modifiche** alla knowledge base: una diagnosi modificata o eliminata non si recupera.
 15. **Token non revocabile** prima della scadenza, **token in `sessionStorage`** leggibile da JavaScript, **nessun rate limiting** sul login, **credenziali demo** nel seed (invariati dalla v1).

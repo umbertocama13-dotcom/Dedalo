@@ -23,7 +23,7 @@ export default function ChatMessageList({ messages, loading, onSelect }) {
   if (messages.length === 0 && !loading) {
     return (
       <div className="messages empty">
-        Seleziona la famiglia di prodotto (e la fase, se la conosci), poi descrivi il sintomo con parole tue.
+        Seleziona stazione e macchina (e la famiglia o la fase, se le conosci), poi descrivi il sintomo con parole tue.
       </div>
     );
   }

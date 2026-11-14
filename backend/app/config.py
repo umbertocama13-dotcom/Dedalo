@@ -64,6 +64,9 @@ class Settings(BaseSettings):
     # Developer-only correction of the plant and line set at installation (server only).
     # Empty = no change. When set and different from the database, the existing rows are
     # updated at startup, keeping their id (see installation_service.sync_from_settings).
+    # Privacy option of the consultation log: false = sessions are stored without the user.
+    log_user_id: bool = True
+
     plant_code: str = ""
     plant_name: str = ""
     line_code: str = ""

@@ -286,7 +286,10 @@ Apri **http://localhost:5173**. Build di produzione: `npm run build` (file in `f
    - **"Nessun dato disponibile"**: nulla di compatibile, nessuna procedura suggerita.
 5. Se compare una **domanda di scelta**, tocca l'opzione giusta: le ipotesi delle altre opzioni vengono escluse. "*Nessuna di queste*" le esclude tutte.
 6. Con l'assistente AI attivo può comparire una **domanda aperta**: rispondi nella casella di testo.
-7. "*Nuova conversazione*" azzera la chat. Anche cambiare stazione, macchina, famiglia o fase avvia una nuova conversazione.
+7. Sotto la risposta, **Com'è andata?**: *Risolto con questa ipotesi* (scegli quale), *Non risolto* o *Ho chiamato l'esperto*, con una nota facoltativa. Si può cambiare: vale l'ultimo esito dato.
+8. "*Nuova conversazione*" azzera la chat. Anche cambiare stazione, macchina, famiglia o fase avvia una nuova conversazione.
+
+**Registro delle consultazioni.** Ogni conversazione dell'interfaccia viene registrata: testi dell'operatore, ipotesi mostrate, esito, contesto e (salvo `LOG_USER_ID=false`) l'utente. **I testi restano a tempo indeterminato**, finché un esperto non li analizza ed elimina una conversazione alla volta: scartandola, oppure creando da essa una nuova diagnosi. Prima di eliminarla, la conversazione viene sommata ai **contatori d'uso**, che non si cancellano mai. Valutate con i vostri referenti le implicazioni su privacy e controllo dei lavoratori (questa non è una consulenza legale).
 
 Se stabilimento e linea dell'installazione non sono ancora impostati (database creati prima di questa versione), la chat è **bloccata**: un esperto li imposta dalla schermata che compare al suo posto, un operatore vede l'invito a chiamare un esperto.
 
@@ -447,6 +450,7 @@ Template commentato in [backend/.env.example](backend/.env.example). Le variabil
 | `EMBEDDING_MODEL` | `nickprock/sentence-bert-base-italian-xxl-uncased` | modello di embedding locale |
 | `ONNX_MODEL_DIR` | `backend/models/sentence-bert-base-italian-xxl-uncased` | cartella del modello esportato, solo con `EMBEDDING_BACKEND=onnx` |
 | `SAMPLE_DIAGNOSTICS_CSV` | vuota | CSV proposto come dati di esempio al primo avvio (vuota = opzione non disponibile) |
+| `LOG_USER_ID` | `true` | `false` = il registro delle consultazioni non salva chi ha fatto la ricerca (opzione privacy) |
 | `PLANT_CODE`, `PLANT_NAME`, `LINE_CODE`, `LINE_NAME` | vuote | **solo sviluppatore, solo server**: correggono stabilimento e linea impostati all'installazione. All'avvio, se diversi dal database, aggiornano le righe esistenti (stesso id) e lo scrivono nel log. Non creano mai la linea. Ignorate dall'app desktop |
 | `EMBEDDING_QUERY_PREFIX` / `EMBEDDING_DOCUMENT_PREFIX` | vuote | prefissi richiesti da alcuni modelli (es. e5: `query: ` / `passage: `) |
 | `SEMANTIC_USE_FUZZY` | `true` | usa anche la somiglianza fuzzy (aiuta con i refusi) |
@@ -522,10 +526,15 @@ Documentazione interattiva su http://127.0.0.1:8000/docs. Tutti gli endpoint tra
 | GET | `/auth/me` | tutti | utente corrente |
 | GET | `/families` | tutti | famiglie di prodotto |
 | GET | `/families/{family_id}/phases` | tutti | fasi di una famiglia |
-| POST | `/diagnosis` | tutti | un turno della conversazione di diagnosi |
+| POST | `/diagnosis` | tutti | un turno della conversazione di diagnosi (con `conversation_id` viene registrato) |
+| POST | `/diagnosis/sessions/{conversation_id}/outcome` | tutti | esito della conversazione (`open`, `resolved` + `resolved_diagnostic_id`, `not_resolved`, `escalated`, nota facoltativa); sovrascrive il precedente |
+| GET | `/diagnosis/sessions?date_from=&date_to=&family_id=&station_asset_id=&machine_asset_id=&unanswered_only=` | expert | conversazioni registrate con i turni |
+| GET | `/diagnosis/sessions/{conversation_id}` | expert | una conversazione con i turni |
+| GET | `/diagnosis/sessions/export?date_from=&date_to=` | expert | conversazioni in CSV, una riga per turno (da usare prima di eliminarle) |
+| DELETE | `/diagnosis/sessions/{conversation_id}` | expert | somma la conversazione ai contatori d'uso e la elimina |
 | GET | `/diagnostics?family_id=&cycle_phase_id=&search=` | tutti | elenco delle diagnosi, filtri facoltativi |
 | GET | `/diagnostics/{diagnostic_id}` | tutti | dettaglio |
-| POST | `/diagnostics` | expert | crea |
+| POST | `/diagnostics?source_conversation_id=` | expert | crea; con `source_conversation_id` elimina nella stessa transazione la conversazione registrata da cui nasce |
 | PUT | `/diagnostics/{diagnostic_id}` | expert | sostituisce |
 | DELETE | `/diagnostics/{diagnostic_id}` | expert | elimina |
 | GET | `/diagnostics/export` | expert | tutte le diagnosi in CSV |
@@ -553,6 +562,7 @@ POST /diagnosis
   "cycle_phase_id": null,
   "station_asset_id": 4,
   "machine_asset_id": 8,
+  "conversation_id": "3b241101-e2bb-4255-8caf-4136c566a962",
   "messages": [{ "role": "operator", "content": "la cella si pianta e va in allarme a metà ciclo" }],
   "excluded_diagnostic_ids": []
 }
@@ -578,6 +588,7 @@ Risposta (abbreviata):
 }
 ```
 
+- `conversation_id` (UUID generato dal client a ogni nuova conversazione) è facoltativo: senza, la risposta è identica e non si registra nulla. Un errore nella scrittura del registro non fa mai fallire la diagnosi.
 - `family_id`, `station_asset_id` e `machine_asset_id` sono **facoltativi**: senza famiglia si cercano solo le diagnosi generiche; senza macchina non c'è filtro per macchina (comportamento delle versioni precedenti). L'interfaccia invia sempre stazione e macchina. Una macchina che non appartiene alla stazione indicata dà 400.
 - `status`: `hypotheses` oppure `no_match`. Chi usa l'API deve sempre decidere in base a questo campo.
 - `confidence`: `high` o `low`. `mode`: `deterministic` o `llm`.

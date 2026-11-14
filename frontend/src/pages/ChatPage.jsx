@@ -4,6 +4,7 @@ import ChatInput from "../components/ChatInput.jsx";
 import ChatMessageList from "../components/ChatMessageList.jsx";
 import ContextSelector from "../components/ContextSelector.jsx";
 import InstallationForm from "../components/InstallationForm.jsx";
+import OutcomePanel from "../components/OutcomePanel.jsx";
 import StationMachineSelector from "../components/StationMachineSelector.jsx";
 import TopBar from "../components/TopBar.jsx";
 import {
@@ -13,9 +14,11 @@ import {
   getInstallation,
   getPhases,
   listAssets,
+  saveOutcome,
   setInstallation,
 } from "../services/api.js";
 import { assetsOfType, childrenOf } from "../utils/assetTree.js";
+import { newConversationId } from "../utils/conversationId.js";
 
 // Same limit as the backend (DiagnosisRequest.messages).
 const MAX_MESSAGES = 20;
@@ -50,6 +53,9 @@ export default function ChatPage({ user, onLogout }) {
   // Messages sent to the API: operator texts and model questions only.
   const [history, setHistory] = useState([]);
   const [excludedIds, setExcludedIds] = useState([]);
+  // New id at every new conversation: the backend logs each conversation as one session.
+  const [conversationId, setConversationId] = useState(newConversationId);
+  const [outcome, setOutcome] = useState({ saved: null, saving: false, error: null });
   const [loading, setLoading] = useState(false);
   const nextMessageId = useRef(0);
 
@@ -75,6 +81,8 @@ export default function ChatPage({ user, onLogout }) {
     setMessages([]);
     setHistory([]);
     setExcludedIds([]);
+    setConversationId(newConversationId());
+    setOutcome({ saved: null, saving: false, error: null });
   }, []);
 
   useEffect(() => {
@@ -154,6 +162,7 @@ export default function ChatPage({ user, onLogout }) {
     setLoading(true);
     try {
       const response = await diagnose({
+        conversationId,
         familyId,
         cyclePhaseId: phaseId,
         stationId,
@@ -187,6 +196,21 @@ export default function ChatPage({ user, onLogout }) {
     runTurn(history, nextExcludedIds);
   }
 
+  async function handleOutcome(values) {
+    setOutcome((current) => ({ ...current, saving: true, error: null }));
+    try {
+      await saveOutcome(conversationId, values);
+      setOutcome({ saved: values.outcome, saving: false, error: null });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        onLogout();
+        return;
+      }
+      setOutcome((current) => ({ ...current, saving: false, error: error.message }));
+    }
+  }
+
+  const lastAnswer = messages.findLast((message) => message.role === "assistant");
   const stations = assetsOfType(assets, "station", { activeOnly: true });
   const machines = stationId === null ? [] : childrenOf(assets, stationId, { activeOnly: true });
   const contextReady = installation?.configured === true && stationId !== null && machineId !== null;
@@ -251,6 +275,17 @@ export default function ChatPage({ user, onLogout }) {
       )}
 
       <ChatMessageList messages={messages} loading={loading} onSelect={handleSelect} />
+
+      {lastAnswer && !loading && (
+        <OutcomePanel
+          key={lastAnswer.id}
+          hypotheses={lastAnswer.response.hypotheses}
+          saved={outcome.saved}
+          saving={outcome.saving}
+          error={outcome.error}
+          onSave={handleOutcome}
+        />
+      )}
 
       <ChatInput onSend={handleSend} disabled={!contextReady || loading || conversationFull} placeholder={placeholder} />
     </div>

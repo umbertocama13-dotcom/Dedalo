@@ -142,9 +142,9 @@ def _sqlite_migration_transaction(connection: Connection) -> Iterator[None]:
 
     * foreign keys off: dropping the old copy of a table referenced by existing rows would
       fail. They are checked as a whole before committing;
-    * an explicit BEGIN: the sqlite3 driver opens a transaction by itself only before
-      INSERT/UPDATE/DELETE, so DDL statements would be committed one by one and a failed
-      migration would leave the file half changed;
+    * one transaction for everything, DDL included (app/db.py makes SQLAlchemy emit BEGIN
+      instead of the sqlite3 driver, which would commit every DDL statement by itself), so
+      a failed migration leaves the file as it was;
     * AUTOINCREMENT counters saved and restored: a recreated table restarts from its highest
       id still present, so an id freed by a delete would be handed out again.
 
@@ -154,10 +154,12 @@ def _sqlite_migration_transaction(connection: Connection) -> Iterator[None]:
     Raises:
         UnsupportedDatabaseError: If rows reference rows that do not exist after the migrations.
     """
-    # The pragma is ignored inside a transaction: set before BEGIN, restored after the end.
-    connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+    # The pragma is ignored inside a transaction, and any statement sent through the
+    # SQLAlchemy connection starts one (app/db.py emits BEGIN): it goes through the raw
+    # driver connection, before the transaction and after it ends.
+    raw = connection.connection.driver_connection
+    raw.execute("PRAGMA foreign_keys=OFF")
     try:
-        connection.exec_driver_sql("BEGIN")
         counters = _sqlite_id_counters(connection)
         yield
         _restore_sqlite_id_counters(connection, counters)
@@ -172,7 +174,7 @@ def _sqlite_migration_transaction(connection: Connection) -> Iterator[None]:
     finally:
         # No-op after the commit; after an error it ends the transaction, so the pragma applies.
         connection.rollback()
-        connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+        raw.execute("PRAGMA foreign_keys=ON")
 
 
 def _sqlite_id_counters(connection: Connection) -> dict[str, int]:

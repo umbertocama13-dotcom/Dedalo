@@ -1,6 +1,7 @@
 """Knowledge base endpoints: reading is open to every authenticated user; writing, export and import are expert-only."""
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, UploadFile, status
 
@@ -64,9 +65,15 @@ def get_diagnostic(diagnostic_id: int, _: CurrentUser, connection: DbConnection)
 
 
 @router.post("", response_model=DiagnosticOut, status_code=status.HTTP_201_CREATED)
-def create_diagnostic(body: DiagnosticIn, expert: ExpertUser, connection: DbConnection) -> DiagnosticOut:
-    """Creates a diagnostic (expert only)."""
-    return kb.create_diagnostic(connection, body, created_by=expert.id)
+def create_diagnostic(
+    body: DiagnosticIn, expert: ExpertUser, connection: DbConnection, source_conversation_id: UUID | None = None
+) -> DiagnosticOut:
+    """Creates a diagnostic (expert only).
+
+    With source_conversation_id the logged search it comes from is deleted in the same transaction.
+    """
+    source = str(source_conversation_id) if source_conversation_id is not None else None
+    return kb.create_diagnostic(connection, body, created_by=expert.id, source_conversation_id=source)
 
 
 @router.put("/{diagnostic_id}", response_model=DiagnosticOut)

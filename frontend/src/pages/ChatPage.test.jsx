@@ -13,7 +13,8 @@ function mockBackend(routes) {
     vi.fn(async (url, options = {}) => {
       const path = new URL(url).pathname;
       calls.push({ path, method: options.method ?? "GET", body: options.body ? JSON.parse(options.body) : null });
-      const body = routes[path];
+      // Any outcome is accepted: the page shows only that it was saved.
+      const body = path.endsWith("/outcome") ? {} : routes[path];
       return new Response(JSON.stringify(body ?? { detail: "Not found" }), { status: body === undefined ? 404 : 200 });
     }),
   );
@@ -70,4 +71,31 @@ describe("ChatPage", () => {
     const diagnosis = calls.find((call) => call.path === "/diagnosis");
     expect(diagnosis.body).toMatchObject({ family_id: null, station_asset_id: 3, machine_asset_id: 5 });
   });
+
+  it("keeps one conversation id per conversation and logs the outcome under it", async () => {
+    const calls = mockBackend({
+      "/families": [],
+      "/assets": ASSETS,
+      "/installation": CONFIGURED,
+      "/diagnosis": { status: "no_match", mode: "deterministic", message: "Nessuna", hypotheses: [] },
+    });
+    render(<ChatPage user={OPERATOR} onLogout={vi.fn()} />);
+    await userEvent.selectOptions(await screen.findByLabelText("Stazione"), "ST10 · Assemblaggio");
+    await userEvent.selectOptions(screen.getByLabelText("Macchina"), "ROB-10 · Robot");
+
+    await userEvent.type(screen.getByPlaceholderText("Descrivi il sintomo osservato..."), "primo{Enter}");
+    await userEvent.type(await screen.findByPlaceholderText("Rispondi o aggiungi dettagli sul sintomo..."), "secondo{Enter}");
+    await userEvent.click(await screen.findByRole("button", { name: "Non risolto" }));
+    await screen.findByRole("status");
+    await userEvent.click(screen.getByRole("button", { name: "Nuova conversazione" }));
+    await userEvent.type(screen.getByPlaceholderText("Descrivi il sintomo osservato..."), "terzo{Enter}");
+    await screen.findByText("terzo");
+
+    const turns = calls.filter((call) => call.path === "/diagnosis").map((call) => call.body.conversation_id);
+    const outcome = calls.find((call) => call.path.endsWith("/outcome"));
+    expect(turns[0]).toBe(turns[1]);
+    expect(turns[2]).not.toBe(turns[0]);
+    expect(outcome.path).toBe(`/diagnosis/sessions/${turns[0]}/outcome`);
+    expect(outcome.body).toEqual({ outcome: "not_resolved", note: null });
+  }, 20000);
 });
