@@ -16,10 +16,11 @@ export default function TopBar({ user, onLogout }) {
         <NavLink to="/chat">Diagnosi</NavLink>
         {user.role === "expert" && <NavLink to="/knowledge-base">Knowledge base</NavLink>}
         {user.role === "expert" && <NavLink to="/assets">Impianti</NavLink>}
+        {user.role === "expert" && <NavLink to="/catalog">Catalogo</NavLink>}
         {user.role === "expert" && <NavLink to="/users">Utenti</NavLink>}
       </nav>
       <span className="user">
-        {user.username} ({ROLE_LABELS[user.role] ?? user.role})
+        {user.username} ({ROLE_LABELS[user.role] ?? user.role}) · <NavLink to="/password">Password</NavLink>
       </span>
       <button type="button" className="secondary" onClick={onLogout}>
         Esci

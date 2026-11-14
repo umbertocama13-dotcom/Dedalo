@@ -53,6 +53,7 @@ Le tappe tecniche già individuate per arrivarci sono in **[workflow_sviluppo.md
 - [Utenti di test](#utenti-di-test)
 - [Uso](#uso)
 - [Guida al CSV per l'esperto](#guida-al-csv-per-lesperto)
+- [Installazione server](#installazione-server)
 - [App desktop per Windows](#app-desktop-per-windows)
 - [Configurazione](#configurazione)
 - [Assistente AI (opzionale)](#assistente-ai-opzionale)
@@ -140,6 +141,9 @@ dedalo/
 │   ├── vitest.setup.js             # preparazione comune dei test (matcher, pulizia tra un test e l'altro)
 │   └── package.json
 ├── packaging/windows/              # PyInstaller, Inno Setup, build.ps1 e guida BUILD.md
+├── docker/                         # installazione server: Dockerfile, nginx, .env.example, backup/ripristino
+├── docker-compose.yml              # MySQL + backend + nginx (HTTPS), vedi DEPLOY.md
+├── DEPLOY.md                       # guida all'installazione server on-premise
 ├── README.md
 └── workflow_sviluppo.md
 ```
@@ -321,6 +325,13 @@ Ogni modifica è visibile subito in chat, senza riavvii.
 
 - **Componente registrato** (facoltativo): collega la diagnosi a un componente della pagina Impianti, e quindi alla sua macchina. Il testo "*Componente*" resta quello mostrato all'operatore. Se la stazione, la macchina o il componente non esistono ancora, **Crea qui** li crea in ordine (stazione → macchina → componente) senza uscire dal form.
 
+### Utenti, password e catalogo
+
+- **Utenti** (solo `expert`): crea operatori ed esperti, **Reimposta password** (password dimenticata), **Disattiva** / **Riattiva**. Gli utenti non si eliminano: le loro ricerche e modifiche restano attribuite. Un utente disattivato perde l'accesso alla richiesta successiva, anche con la sessione aperta. Non si può disattivare il proprio account né l'ultimo esperto attivo.
+- **Password** (link in alto, tutti): ognuno cambia la propria, reinserendo quella attuale.
+- **Tentativi di accesso falliti**: nessun blocco. Dal 5° tentativo fallito con lo stesso username il messaggio di errore lo segnala, e al primo accesso riuscito compare un avviso, una sola volta. Il conteggio è in memoria: si azzera al riavvio del backend.
+- **Catalogo** (solo `expert`): famiglie di prodotto e fasi. Non si elimina una famiglia o una fase in uso (fasi, diagnosi o ricerche registrate).
+
 ### Impianti (solo `expert`)
 
 Link **Impianti** nella barra in alto.
@@ -374,6 +385,16 @@ id;family_name;phase_number;phase_name;symptom_description;affected_component;pr
 ```
 
 Le prime tre righe creano diagnosi con i tre ambiti (generica, famiglia, fase). L'ultima modifica la diagnosi 26.
+
+## Installazione server
+
+Per una knowledge base condivisa da più postazioni della rete aziendale: **Docker Compose** con MySQL, backend e nginx in HTTPS. Guida completa (certificati, aggiornamenti, backup e ripristino, privacy, server senza internet) in **[DEPLOY.md](DEPLOY.md)**.
+
+```bash
+cp docker/.env.example docker/.env      # compila le password e JWT_SECRET_KEY
+# certificato in docker/nginx/certs/dedalo.crt + dedalo.key (vedi DEPLOY.md)
+docker compose --env-file docker/.env up -d --build
+```
 
 ## App desktop per Windows
 
@@ -454,6 +475,7 @@ Template commentato in [backend/.env.example](backend/.env.example). Le variabil
 | `EMBEDDING_MODEL` | `nickprock/sentence-bert-base-italian-xxl-uncased` | modello di embedding locale |
 | `ONNX_MODEL_DIR` | `backend/models/sentence-bert-base-italian-xxl-uncased` | cartella del modello esportato, solo con `EMBEDDING_BACKEND=onnx` |
 | `SAMPLE_DIAGNOSTICS_CSV` | vuota | CSV proposto come dati di esempio al primo avvio (vuota = opzione non disponibile) |
+| `LOGIN_WARN_THRESHOLD` | `5` | tentativi falliti con lo stesso username dopo i quali compare l'avviso (non blocca mai) |
 | `LOG_USER_ID` | `true` | `false` = il registro delle consultazioni non salva chi ha fatto la ricerca (opzione privacy) |
 | `PLANT_CODE`, `PLANT_NAME`, `LINE_CODE`, `LINE_NAME` | vuote | **solo sviluppatore, solo server**: correggono stabilimento e linea impostati all'installazione. All'avvio, se diversi dal database, aggiornano le righe esistenti (stesso id) e lo scrivono nel log. Non creano mai la linea. Ignorate dall'app desktop |
 | `EMBEDDING_QUERY_PREFIX` / `EMBEDDING_DOCUMENT_PREFIX` | vuote | prefissi richiesti da alcuni modelli (es. e5: `query: ` / `passage: `) |
@@ -558,6 +580,11 @@ Documentazione interattiva su http://127.0.0.1:8000/docs. Tutti gli endpoint tra
 | PUT | `/components/{component_id}` | expert | modifica o disattiva un componente |
 | GET | `/users` | expert | elenco utenti |
 | POST | `/users` | expert | crea un utente (`operator` o `expert`) |
+| PUT | `/users/{user_id}/password` | expert | reimposta la password di un utente |
+| PUT | `/users/{user_id}/active` | expert | disattiva o riattiva (409 per sé stessi e per l'ultimo esperto attivo) |
+| POST | `/auth/password` | tutti | cambia la propria password (`current_password`, `new_password`) |
+| POST / PUT / DELETE | `/families`, `/families/{family_id}` | expert | crea, modifica, elimina una famiglia (409 se in uso) |
+| POST / PUT / DELETE | `/families/{family_id}/phases`, `.../phases/{phase_id}` | expert | crea, modifica, elimina una fase (409 se in uso) |
 
 Richiesta di diagnosi. Il server non conserva la conversazione: il client invia ogni volta tutti i messaggi e gli id esclusi dalle scelte.
 

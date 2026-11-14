@@ -19,7 +19,7 @@ def test_login_returns_a_bearer_token_usable_on_protected_endpoints(client: Test
 
     me = client.get("/auth/me", headers={"Authorization": f"Bearer {body['access_token']}"})
     assert me.status_code == 200
-    assert me.json() == {"id": 2, "username": "operator_demo", "role": "operator"}
+    assert me.json() == {"id": 2, "username": "operator_demo", "role": "operator", "is_active": True}
 
 
 @pytest.mark.parametrize(

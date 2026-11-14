@@ -225,7 +225,7 @@ def test_server_starts_serves_frontend_and_api_then_stops(tmp_path: Path) -> Non
     server, thread, url = start_server(paths, embedder=FakeEmbedder())
     try:
         assert wait_until_ready(server, thread, timeout=30)
-        assert httpx.get(f"{url}setup/status").json() == {"needs_setup": True}
+        assert httpx.get(f"{url}setup/status").json() == {"needs_setup": True, "sample_diagnostics_available": True}
         assert httpx.get(f"{url}chat").text == "<div id='root'></div>"
         created = httpx.post(f"{url}setup", json={"username": "esperto", "password": "password-sicura"})
         assert (created.status_code, created.json()["sample_diagnostics_loaded"]) == (201, 36)

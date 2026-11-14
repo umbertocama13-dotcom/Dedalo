@@ -16,6 +16,7 @@ Stato al 16/09/2026: **v2 completa** e **app desktop per Windows costruita**. Ba
   - [1.2 Anagrafica impianti e componenti](#12-anagrafica-impianti-e-componenti)
   - [1.3 Registro delle consultazioni](#13-registro-delle-consultazioni)
   - [1.5 Tracciabilità e validazione](#15-tracciabilità-e-validazione)
+  - [1.6 Utenti, catalogo e installazione server](#16-utenti-catalogo-e-installazione-server)
 - [Parte 0 — App desktop per Windows](#parte-0--app-desktop-per-windows)
 
 - [Parte 1 — v2: ricerca semantica, conversazione, interfaccia esperto, CSV](#parte-1--v2)
@@ -179,6 +180,47 @@ Correzione (`app/db.py`): la ricetta della documentazione di SQLAlchemy. Il driv
 - Nessun ripristino automatico da storico: si consulta e si ricopia a mano (il piano lo esclude in questa fase).
 - Lo storico non registra le modifiche fatte prima di questa versione.
 - Un import che rimette in bozza molte diagnosi convalidate (file senza la colonna) le toglie dalla chat finché non vengono riconvalidate una per una: è voluto, ma va saputo prima di caricare un file vecchio. L'anteprima lo mostra come "da modificare".
+
+## 1.6 Utenti, catalogo e installazione server
+
+### Utenti
+
+- **`users.is_active`** (migrazione `0006`, un `ADD COLUMN` che SQLite esegue senza ricreare la tabella). Il controllo è in `get_user_from_token`, che rilegge già l'utente dal database a ogni richiesta: un utente disattivato riceve 401 alla richiesta successiva, con un token ancora valido per data.
+- Al **login** un account disattivato riceve lo stesso errore (400) e lo stesso tempo di risposta di una password sbagliata: bcrypt gira in ogni caso, così non si scopre quali account esistono o sono attivi.
+- **Protezioni aggiunte** (non previste dal piano): un esperto non può disattivare sé stesso, e non si può disattivare l'ultimo esperto attivo (409). Senza, un'installazione poteva restare senza nessuno in grado di gestire utenti e knowledge base.
+- **Cambio password** (`POST /auth/password`, chiede quella attuale) e **reset** dell'esperto (`PUT /users/{id}/password`). Il limite di 72 byte di bcrypt diventa un 400, non un 500.
+
+### Avviso sui tentativi falliti
+
+- `LoginAttemptTracker` in memoria, creato in `create_app` (in `app.state`, non come variabile globale, così ogni app di test ha il suo). Conta per username senza maiuscole, **anche quelli inesistenti**, così l'avviso non rivela quali username esistono.
+- Dal 5° fallimento la risposta di errore porta l'header `X-Failed-Login-Attempts`. *Scartato* cambiare il corpo dell'errore: avrebbe rotto i client che leggono `detail` come stringa. L'header va dichiarato in `expose_headers` del CORS, altrimenti il browser non lo mostra al frontend.
+- Il login riuscito restituisce `failed_attempts_warning`: il frontend mostra un avviso una volta, e il contatore riparte.
+- Limite di memoria: al massimo 10.000 username ricordati, poi si dimentica il più vecchio (qualcuno potrebbe provare milioni di nomi inventati).
+
+### Catalogo
+
+CRUD di famiglie e fasi per l'esperto. L'eliminazione controlla prima i riferimenti (fasi, diagnosi, sessioni registrate) e risponde 409 con un messaggio chiaro, invece di lasciare che l'errore della chiave esterna diventi un 500. Nomi di famiglia e numeri di fase duplicati: 409.
+
+### Installazione server (Docker Compose)
+
+- **Tre servizi**: `db` (MySQL 8.4), `backend` (immagine Python con PyTorch CPU), `proxy` (nginx). Solo il proxy pubblica porte; backend e database stanno sulla rete interna.
+- **Frontend dietro lo stesso indirizzo**: il proxy serve la build e inoltra `/api/` al backend togliendo il prefisso. La build usa `VITE_API_URL=/api`: niente CORS e un solo certificato.
+- **nginx** con certificato e chiave del cliente montati come file (scelta del piano: funziona offline e senza dominio pubblico).
+- **Migrazioni all'avvio** del container backend (`migrate.py && run.py`). Se `migrate.py` fallisce l'API non parte e il motivo è nel log.
+- **Segreti in `docker/.env`** (escluso da Git, modello in `docker/.env.example`); `.dockerignore` tiene fuori dall'immagine `.env`, ambienti virtuali e certificati.
+- **Backup e ripristino** (`docker/backup.sh`, `docker/restore.sh`) con `mysqldump --single-transaction`. La password viene letta dentro il container, quindi non compare nella lista dei processi dell'host. Il ripristino ferma il backend, chiede di scrivere `YES` e al riavvio `migrate.py` porta un backup vecchio allo schema attuale.
+- **Setup sul server senza dati di esempio**: `/setup/status` dice ora se il CSV di esempio esiste, e la pagina di primo avvio nasconde l'opzione quando manca. Prima la casella era spuntata di default e sul server il setup sarebbe fallito con un 400 (trovato scrivendo `DEPLOY.md`).
+
+**Verificato davvero** su questa macchina (Docker 29.9, Compose 5.6): build delle immagini, avvio da zero, redirect HTTP → HTTPS, setup con stabilimento e linea, stazione e macchina, diagnosi con registro, backup, modifica dei dati, ripristino e ritorno ai dati del backup.
+
+**Tentativo che non ha funzionato.** Il primo avvio del backend falliva con "connection refused" su MySQL, anche se il servizio risultava *healthy*. Il controllo `mysqladmin ping -h localhost` usava il socket locale, che MySQL apre già durante la prima inizializzazione, mentre la rete è ancora spenta. Il riavvio automatico rimediava, ma sporcava il log. Con `-h 127.0.0.1` il controllo passa per TCP e il database risulta pronto solo quando lo è davvero.
+
+### Limiti
+
+- Il redirect HTTP → HTTPS conserva la porta solo con le porte standard (80/443).
+- L'immagine del backend pesa circa 2,2 GB (PyTorch CPU). Un'alternativa più leggera sarebbe il backend ONNX del desktop, ma richiede di esportare e distribuire il modello.
+- Il modello si scarica da Hugging Face al primo avvio. Per i server senza internet c'è la procedura manuale di `DEPLOY.md`, non provata qui.
+- Le immagini base sono fissate alla versione minore (`python:3.12-slim`, `mysql:8.4`, `nginx:1.28-alpine`, `node:24-alpine`), non a un digest: una build futura può prendere una patch più recente.
 
 ---
 
@@ -613,7 +655,7 @@ Distacco tra le prime due ipotesi con sintomi diversi, sulle frasi della fixture
 ### Gestione e sicurezza
 
 12. ~~Conversazione non salvata~~: registro delle consultazioni ed esiti introdotti (vedi *Fase 1 → 1.3*).
-13. **Famiglie, fasi e utenti** non si gestiscono dall'interfaccia (SQL o Swagger). Eliminare una famiglia usata è bloccato dalle FK.
+13. ~~Famiglie, fasi e utenti non si gestiscono dall'interfaccia~~: pagine Catalogo e Utenti (vedi *Fase 1 → 1.6*).
 14. ~~Nessuna cronologia delle modifiche~~: storico e validazione introdotti (vedi *Fase 1 → 1.5*); il ripristino resta manuale.
 15. **Token non revocabile** prima della scadenza, **token in `sessionStorage`** leggibile da JavaScript, **nessun rate limiting** sul login, **credenziali demo** nel seed (invariati dalla v1).
 16. **Messaggi di errore del backend in inglese**, tranne l'import CSV.

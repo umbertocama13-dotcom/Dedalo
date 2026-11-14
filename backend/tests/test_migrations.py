@@ -48,7 +48,14 @@ CONSTRAINT_ERRORS = (IntegrityError, OperationalError)
 
 # (name, nullable), in the order the columns have in the table.
 EXPECTED_COLUMNS = {
-    "users": [("id", False), ("username", False), ("password_hash", False), ("role", False), ("created_at", False)],
+    "users": [
+        ("id", False),
+        ("username", False),
+        ("password_hash", False),
+        ("role", False),
+        ("created_at", False),
+        ("is_active", False),
+    ],
     "product_families": [("id", False), ("family_name", False), ("description", True)],
     "cycle_phases": [("id", False), ("family_id", False), ("phase_number", False), ("phase_name", False)],
     "diagnostics": [

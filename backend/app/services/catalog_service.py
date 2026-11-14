@@ -2,7 +2,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import Connection
 
 from app.repositories import catalog_repository
-from app.schemas.catalog import FamilyOut, PhaseOut
+from app.schemas.catalog import FamilyIn, FamilyOut, PhaseIn, PhaseOut
 
 
 def list_families(connection: Connection) -> list[FamilyOut]:
@@ -32,6 +32,104 @@ def list_phases(connection: Connection, family_id: int) -> list[PhaseOut]:
     """
     _ensure_family_exists(connection, family_id)
     return [PhaseOut.model_validate(row) for row in catalog_repository.list_phases(connection, family_id)]
+
+
+def create_family(connection: Connection, data: FamilyIn) -> FamilyOut:
+    """Creates a product family.
+
+    Raises:
+        HTTPException: 409 if the name is already used (ignoring case).
+    """
+    _ensure_family_name_free(connection, data.family_name, family_id=None)
+    new_id = catalog_repository.insert_family(connection, data.family_name, data.description or None)
+    return FamilyOut.model_validate(catalog_repository.get_family(connection, new_id))
+
+
+def update_family(connection: Connection, family_id: int, data: FamilyIn) -> FamilyOut:
+    """Renames a family or changes its description.
+
+    Raises:
+        HTTPException: 404 if it does not exist, 409 if the name is used by another family.
+    """
+    _ensure_family_exists(connection, family_id)
+    _ensure_family_name_free(connection, data.family_name, family_id=family_id)
+    catalog_repository.update_family(connection, family_id, data.family_name, data.description or None)
+    return FamilyOut.model_validate(catalog_repository.get_family(connection, family_id))
+
+
+def delete_family(connection: Connection, family_id: int) -> None:
+    """Deletes a family that nothing refers to.
+
+    Raises:
+        HTTPException: 404 if it does not exist, 409 if phases, diagnostics or logged
+            sessions still refer to it (the foreign keys would refuse it anyway).
+    """
+    _ensure_family_exists(connection, family_id)
+    if catalog_repository.count_family_references(connection, family_id) > 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The family is in use (phases, diagnostics or logged searches): it cannot be deleted",
+        )
+    catalog_repository.delete_family(connection, family_id)
+
+
+def create_phase(connection: Connection, family_id: int, data: PhaseIn) -> PhaseOut:
+    """Adds a phase to a family.
+
+    Raises:
+        HTTPException: 404 if the family does not exist, 409 if the number is already used in it.
+    """
+    _ensure_family_exists(connection, family_id)
+    _ensure_phase_number_free(connection, family_id, data.phase_number, phase_id=None)
+    new_id = catalog_repository.insert_phase(connection, family_id, data.phase_number, data.phase_name)
+    return PhaseOut.model_validate(catalog_repository.get_phase(connection, new_id))
+
+
+def update_phase(connection: Connection, family_id: int, phase_id: int, data: PhaseIn) -> PhaseOut:
+    """Renumbers or renames a phase.
+
+    Raises:
+        HTTPException: 404 if family or phase do not exist (or the phase is of another
+            family), 409 if the number is used by another phase of the family.
+    """
+    _require_phase(connection, family_id, phase_id)
+    _ensure_phase_number_free(connection, family_id, data.phase_number, phase_id=phase_id)
+    catalog_repository.update_phase(connection, phase_id, data.phase_number, data.phase_name)
+    return PhaseOut.model_validate(catalog_repository.get_phase(connection, phase_id))
+
+
+def delete_phase(connection: Connection, family_id: int, phase_id: int) -> None:
+    """Deletes a phase that nothing refers to.
+
+    Raises:
+        HTTPException: 404 if it does not exist, 409 if diagnostics or logged sessions refer to it.
+    """
+    _require_phase(connection, family_id, phase_id)
+    if catalog_repository.count_phase_references(connection, phase_id) > 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The phase is in use (diagnostics or logged searches): it cannot be deleted",
+        )
+    catalog_repository.delete_phase(connection, phase_id)
+
+
+def _ensure_family_name_free(connection: Connection, family_name: str, family_id: int | None) -> None:
+    existing = catalog_repository.get_family_by_name(connection, family_name)
+    if existing is not None and existing["id"] != family_id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A family with this name already exists")
+
+
+def _ensure_phase_number_free(connection: Connection, family_id: int, phase_number: int, phase_id: int | None) -> None:
+    existing = catalog_repository.get_phase_by_number(connection, family_id, phase_number)
+    if existing is not None and existing["id"] != phase_id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The family already has a phase with this number")
+
+
+def _require_phase(connection: Connection, family_id: int, phase_id: int) -> None:
+    _ensure_family_exists(connection, family_id)
+    phase = catalog_repository.get_phase(connection, phase_id)
+    if phase is None or phase["family_id"] != family_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cycle phase not found")
 
 
 def validate_family_phase(connection: Connection, family_id: int | None, cycle_phase_id: int | None) -> None:

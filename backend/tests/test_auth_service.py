@@ -6,11 +6,17 @@ from sqlalchemy import Connection, text
 
 from app.config import Settings
 from app.services.auth_service import authenticate_user, get_user_from_token
+from app.services.login_attempts import LoginAttemptTracker
 from app.services.security import create_access_token, decode_access_token
 
 
+def tracker() -> LoginAttemptTracker:
+    return LoginAttemptTracker(warn_threshold=5)
+
+
 def test_valid_credentials_return_a_token_for_that_user(db_connection: Connection, settings: Settings) -> None:
-    token = authenticate_user(db_connection, "operator_demo", "operator123", settings)
+    token, warning = authenticate_user(db_connection, "operator_demo", "operator123", settings, tracker())
+    assert warning is None
 
     payload = decode_access_token(token, settings)
     assert (payload.user_id, payload.role) == (2, "operator")
@@ -25,7 +31,7 @@ def test_invalid_credentials_get_the_same_400(
     db_connection: Connection, settings: Settings, username: str, password: str
 ) -> None:
     with pytest.raises(HTTPException) as error:
-        authenticate_user(db_connection, username, password, settings)
+        authenticate_user(db_connection, username, password, settings, tracker())
 
     # Same status and message in both cases: the response must not reveal which usernames exist.
     assert error.value.status_code == 400

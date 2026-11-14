@@ -47,3 +47,6 @@ packaging/windows/output/
 # OS files
 .DS_Store
 Thumbs.db
+# Server install: the customer's certificate and the database backups
+docker/nginx/certs/
+backups/

@@ -12,9 +12,13 @@ router = APIRouter(prefix="/setup", tags=["setup"])
 
 
 @router.get("/status", response_model=SetupStatus)
-def get_setup_status(connection: DbConnection) -> SetupStatus:
-    """Tells the frontend whether to show the first-start screen."""
-    return SetupStatus(needs_setup=setup_service.needs_setup(connection))
+def get_setup_status(connection: DbConnection, settings: AppSettings) -> SetupStatus:
+    """Tells the frontend whether to show the first-start screen and the sample-data option."""
+    sample_csv = settings.sample_diagnostics_csv
+    return SetupStatus(
+        needs_setup=setup_service.needs_setup(connection),
+        sample_diagnostics_available=bool(sample_csv) and Path(sample_csv).is_file(),
+    )
 
 
 @router.post("", response_model=SetupResult, status_code=status.HTTP_201_CREATED)

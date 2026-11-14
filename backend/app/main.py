@@ -17,6 +17,7 @@ from app.logging_config import configure_logging
 from app.repositories import diagnostics_repository
 from app.routes import assets, auth, catalog, diagnosis, knowledge_base, setup, users
 from app.services import installation_service
+from app.services.login_attempts import LoginAttemptTracker
 from app.services.ai.factory import get_ai_provider
 from app.services.embeddings.base import Embedder
 from app.services.embeddings.embedding_cache import EmbeddingCache
@@ -78,14 +79,15 @@ def create_app(
         use_fuzzy=settings.semantic_use_fuzzy,
     )
     app.state.ai_provider = ai_provider
+    app.state.login_attempts = LoginAttemptTracker(settings.login_warn_threshold)
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
         allow_methods=["*"],
         allow_headers=["*"],
-        # Lets the browser read the file name of the CSV downloads.
-        expose_headers=["Content-Disposition"],
+        # Lets the browser read the file name of the CSV downloads and the failed-login warning.
+        expose_headers=["Content-Disposition", "X-Failed-Login-Attempts"],
     )
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
 

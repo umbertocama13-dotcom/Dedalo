@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection, text
 
@@ -107,16 +107,20 @@ def test_missing_sample_file_is_rejected_before_creating_the_user(empty_installa
 def test_lists_users_without_hashes(db_connection: Connection) -> None:
     users = user_service.list_users(db_connection)
 
-    assert [(user.username, user.role) for user in users] == [("expert_demo", "expert"), ("operator_demo", "operator")]
+    assert [(user.username, user.role, user.is_active) for user in users] == [
+        ("expert_demo", "expert", True),
+        ("operator_demo", "operator", True),
+    ]
 
 
 def test_created_user_can_log_in(db_connection: Connection, settings: Settings) -> None:
     from app.services.auth_service import authenticate_user
+    from app.services.login_attempts import LoginAttemptTracker
 
     created = user_service.create_user(db_connection, UserIn(username="luca", password="turno-di-notte", role="operator"))
 
     assert created.role == "operator"
-    assert authenticate_user(db_connection, "luca", "turno-di-notte", settings)
+    assert authenticate_user(db_connection, "luca", "turno-di-notte", settings, LoginAttemptTracker(5))[0]
 
 
 @pytest.mark.parametrize("username", ["operator_demo", "OPERATOR_DEMO"], ids=["same-case", "different-case"])
@@ -138,11 +142,22 @@ def test_password_over_bcrypt_limit_is_400(db_connection: Connection) -> None:
 
 
 def test_setup_status_is_public(client: TestClient) -> None:
-    assert client.get("/setup/status").json() == {"needs_setup": False}
+    # The test settings point SAMPLE_DIAGNOSTICS_CSV to database/sample_diagnostics.csv.
+    assert client.get("/setup/status").json() == {"needs_setup": False, "sample_diagnostics_available": True}
+
+
+def test_server_install_has_no_sample_data(app: FastAPI, client: TestClient) -> None:
+    # Like the docker install: no sample CSV, so the setup screen must not offer it.
+    original = app.state.settings
+    app.state.settings = original.model_copy(update={"sample_diagnostics_csv": ""})
+    try:
+        assert client.get("/setup/status").json()["sample_diagnostics_available"] is False
+    finally:
+        app.state.settings = original
 
 
 def test_setup_then_login_through_the_api(client: TestClient, empty_installation: Connection) -> None:
-    assert client.get("/setup/status").json() == {"needs_setup": True}
+    assert client.get("/setup/status").json()["needs_setup"] is True
 
     created = client.post("/setup", json=NEW_EXPERT)
     assert (created.status_code, created.json()["sample_diagnostics_loaded"]) == (201, 36)

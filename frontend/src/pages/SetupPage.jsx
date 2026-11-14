@@ -11,13 +11,15 @@ const MIN_PASSWORD_LENGTH = 8;
  * First-start screen of a new installation: creates the first expert, plant and line,
  * then logs in with the expert.
  *
- * @param {{ onDone: (user: object) => void, onAlreadyConfigured: () => void }} props
+ * The sample diagnostics option appears only where the installation ships them (desktop).
+ *
+ * @param {{ sampleAvailable: boolean, onDone: (user: object) => void, onAlreadyConfigured: () => void }} props
  */
-export default function SetupPage({ onDone, onAlreadyConfigured }) {
+export default function SetupPage({ sampleAvailable, onDone, onAlreadyConfigured }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
-  const [loadSample, setLoadSample] = useState(true);
+  const [loadSample, setLoadSample] = useState(sampleAvailable);
   const [installation, setInstallation] = useState({ plant_code: "", plant_name: "", line_code: "", line_name: "" });
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -89,10 +91,12 @@ export default function SetupPage({ onDone, onAlreadyConfigured }) {
           />
         </label>
         <InstallationFields values={installation} onChange={setInstallation} />
-        <label className="checkbox">
-          <input type="checkbox" checked={loadSample} onChange={(event) => setLoadSample(event.target.checked)} />
-          Carica le diagnosi di esempio (utili per provare l'app, si possono modificare o eliminare)
-        </label>
+        {sampleAvailable && (
+          <label className="checkbox">
+            <input type="checkbox" checked={loadSample} onChange={(event) => setLoadSample(event.target.checked)} />
+            Carica le diagnosi di esempio (utili per provare l'app, si possono modificare o eliminare)
+          </label>
+        )}
         <p className="hint">Conserva la password: non esiste un recupero automatico.</p>
 
         {error && (

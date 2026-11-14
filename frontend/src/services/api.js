@@ -13,11 +13,13 @@ const TOKEN_KEY = "dedalo_token";
  * such as the report of a CSV import rejected for errors.
  */
 export class ApiError extends Error {
-  constructor(status, message, detail = null) {
+  constructor(status, message, detail = null, failedLoginAttempts = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.detail = detail;
+    // Set on a failed login once several attempts for that username have failed.
+    this.failedLoginAttempts = failedLoginAttempts;
   }
 }
 
@@ -91,14 +93,28 @@ async function request(path, { method = "GET", json, form, formData, params, asB
     if (response.status === 401) {
       logout();
     }
-    throw new ApiError(response.status, extractMessage(data, response.status), data?.detail ?? null);
+    const attempts = response.headers.get("X-Failed-Login-Attempts");
+    throw new ApiError(response.status, extractMessage(data, response.status), data?.detail ?? null, attempts ? Number(attempts) : null);
   }
   return data;
 }
 
+/**
+ * Logs in and stores the token. Resolves to the number of failed attempts that preceded
+ * this login when there were several (to warn the user once), otherwise null.
+ */
 export async function login(username, password) {
   const data = await request("/auth/login", { method: "POST", form: { username, password } });
   sessionStorage.setItem(TOKEN_KEY, data.access_token);
+  return data.failed_attempts_warning ?? null;
+}
+
+/** Changes the password of the logged-in user. */
+export function changePassword(currentPassword, newPassword) {
+  return request("/auth/password", {
+    method: "POST",
+    json: { current_password: currentPassword, new_password: newPassword },
+  });
 }
 
 export function getCurrentUser() {
@@ -167,12 +183,48 @@ export function createUser(user) {
   return request("/users", { method: "POST", json: user });
 }
 
+/** Sets a new password for a user (expert). */
+export function resetUserPassword(id, password) {
+  return request(`/users/${id}/password`, { method: "PUT", json: { password } });
+}
+
+/** Activates or deactivates a user (expert); users are never deleted. */
+export function setUserActive(id, isActive) {
+  return request(`/users/${id}/active`, { method: "PUT", json: { is_active: isActive } });
+}
+
 export function getFamilies() {
   return request("/families");
 }
 
 export function getPhases(familyId) {
   return request(`/families/${familyId}/phases`);
+}
+
+export function createFamily(family) {
+  return request("/families", { method: "POST", json: family });
+}
+
+export function updateFamily(id, family) {
+  return request(`/families/${id}`, { method: "PUT", json: family });
+}
+
+/** 409 if the family is in use (phases, diagnostics or logged searches). */
+export function deleteFamily(id) {
+  return request(`/families/${id}`, { method: "DELETE" });
+}
+
+export function createPhase(familyId, phase) {
+  return request(`/families/${familyId}/phases`, { method: "POST", json: phase });
+}
+
+export function updatePhase(familyId, phaseId, phase) {
+  return request(`/families/${familyId}/phases/${phaseId}`, { method: "PUT", json: phase });
+}
+
+/** 409 if the phase is in use (diagnostics or logged searches). */
+export function deletePhase(familyId, phaseId) {
+  return request(`/families/${familyId}/phases/${phaseId}`, { method: "DELETE" });
 }
 
 /**

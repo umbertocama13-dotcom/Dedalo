@@ -1,0 +1,13 @@
+# Keeps secrets, local environments and build outputs out of the Docker build context.
+**/.env
+**/.venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/.coverage
+frontend/dist
+backend/models
+packaging/windows/build
+packaging/windows/dist
+docker/nginx/certs
+.git

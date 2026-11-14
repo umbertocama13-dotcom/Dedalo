@@ -19,6 +19,25 @@ class UserIn(BaseModel):
     role: Literal["expert", "operator"]
 
 
+class PasswordChangeIn(BaseModel):
+    """A user changing their own password: the current one is asked again."""
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+
+
+class PasswordResetIn(BaseModel):
+    """An expert setting a new password for another user."""
+
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+
+
+class UserActiveIn(BaseModel):
+    """Activation or deactivation of a user."""
+
+    is_active: bool
+
+
 class SetupIn(BaseModel):
     """First-start setup: the first expert, plant and line, and whether to load the sample diagnostics.
 
@@ -53,9 +72,11 @@ class SetupIn(BaseModel):
 
 
 class SetupStatus(BaseModel):
-    """Whether the application still needs its first expert."""
+    """Whether the application still needs its first expert, and whether sample data can be loaded."""
 
     needs_setup: bool
+    # False on a server install (no SAMPLE_DIAGNOSTICS_CSV): the setup screen hides the option.
+    sample_diagnostics_available: bool = False
 
 
 class SetupResult(BaseModel):
