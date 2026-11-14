@@ -200,14 +200,34 @@ export function saveOutcome(conversationId, outcome) {
   return request(`/diagnosis/sessions/${conversationId}/outcome`, { method: "POST", json: outcome });
 }
 
-export function listDiagnostics({ familyId, cyclePhaseId, search } = {}) {
+export function listDiagnostics({ familyId, cyclePhaseId, search, validationStatus } = {}) {
   return request("/diagnostics", {
-    params: withoutEmptyValues({ family_id: familyId, cycle_phase_id: cyclePhaseId, search }),
+    params: withoutEmptyValues({
+      family_id: familyId,
+      cycle_phase_id: cyclePhaseId,
+      search,
+      validation_status: validationStatus,
+    }),
   });
 }
 
-export function createDiagnostic(diagnostic) {
-  return request("/diagnostics", { method: "POST", json: diagnostic });
+/** With sourceConversationId the logged search it comes from is deleted in the same transaction. */
+export function createDiagnostic(diagnostic, { sourceConversationId } = {}) {
+  return request("/diagnostics", {
+    method: "POST",
+    json: diagnostic,
+    params: sourceConversationId ? { source_conversation_id: sourceConversationId } : undefined,
+  });
+}
+
+/** Marks a draft as validated, so the chat proposes it. */
+export function validateDiagnostic(id) {
+  return request(`/diagnostics/${id}/validate`, { method: "POST" });
+}
+
+/** Every change of a diagnostic, oldest first (also after it was deleted). */
+export function getDiagnosticHistory(id) {
+  return request(`/diagnostics/${id}/history`);
 }
 
 export function updateDiagnostic(id, diagnostic) {

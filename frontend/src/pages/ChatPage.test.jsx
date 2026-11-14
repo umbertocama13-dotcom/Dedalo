@@ -97,5 +97,5 @@ describe("ChatPage", () => {
     expect(turns[2]).not.toBe(turns[0]);
     expect(outcome.path).toBe(`/diagnosis/sessions/${turns[0]}/outcome`);
     expect(outcome.body).toEqual({ outcome: "not_resolved", note: null });
-  }, 20000);
+  });
 });

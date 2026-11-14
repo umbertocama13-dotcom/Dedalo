@@ -42,8 +42,8 @@ def test_export_is_excel_friendly() -> None:
     assert content.startswith(b"\xef\xbb\xbf")
     lines = content.decode("utf-8-sig").split("\r\n")
     assert lines[0] == HEADER
-    # The last cell is component_code, empty for a row not linked to a component.
-    assert lines[1] == VALID_ROW + ";"
+    # The last two cells are component_code and validation_status, empty in this row.
+    assert lines[1] == VALID_ROW + ";;"
 
 
 def test_component_code_is_exported_and_read_back() -> None:
@@ -55,7 +55,7 @@ def test_component_code_is_exported_and_read_back() -> None:
 
 def test_file_without_component_code_column_is_still_accepted() -> None:
     # Files exported before the column existed (v2) must keep importing.
-    legacy_header = ";".join(column for column in CSV_COLUMNS if column != "component_code")
+    legacy_header = ";".join(column for column in CSV_COLUMNS if column not in ("component_code", "validation_status"))
 
     parsed = parse_diagnostics_csv(csv_bytes(legacy_header, VALID_ROW))
 
@@ -226,3 +226,13 @@ def test_too_many_rows_stops_parsing() -> None:
     assert len(parsed.rows) == 3
     [error] = parsed.errors
     assert (error.line, error.message) == (5, "Troppe righe: il massimo per un file è 3.")
+
+
+def test_validation_status_is_read_ignoring_case_and_checked() -> None:
+    header = ";".join(CSV_COLUMNS)
+
+    parsed = parse_diagnostics_csv(csv_bytes(header, VALID_ROW + ";;Validated", VALID_ROW.replace("12;", "13;", 1) + ";;"))
+    assert [row.validation_status for row in parsed.rows] == ["validated", None]
+
+    error = only_error(csv_bytes(header, VALID_ROW + ";;approvata"))
+    assert (error.column, error.line) == ("validation_status", 2)

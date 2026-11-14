@@ -632,3 +632,28 @@ button.link-button {
   padding: 0.75rem;
   background: #f8f9fb;
 }
+
+/* --- Validation and history of diagnostics --- */
+
+.badge.draft {
+  background: #fff4d6;
+  color: #7a5200;
+  margin-left: 0.35rem;
+}
+
+.validation-dialog {
+  max-width: 32rem;
+  border: 1px solid #d5dae3;
+  border-radius: 8px;
+  padding: 1.25rem;
+}
+
+.validation-dialog::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.history-panel ol {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.25rem;
+}

@@ -63,6 +63,23 @@ EXPECTED_COLUMNS = {
         ("created_at", False),
         ("updated_at", False),
         ("component_id", True),
+        ("updated_by", True),
+        ("validation_status", False),
+    ],
+    "diagnostics_history": [
+        ("id", False),
+        ("diagnostic_id", False),
+        ("operation", False),
+        ("changed_by", True),
+        ("changed_at", False),
+        ("symptom_description", False),
+        ("affected_component", False),
+        ("probable_cause", False),
+        ("recommended_solution", False),
+        ("family_id", True),
+        ("cycle_phase_id", True),
+        ("component_id", True),
+        ("validation_status", False),
     ],
     "assets": [
         ("id", False),
@@ -130,7 +147,7 @@ EXPECTED_COLUMNS = {
 # The four tables of a v2 database, before the migrations existed.
 LEGACY_TABLES = ("cycle_phases", "diagnostics", "product_families", "users")
 # Tables created by revisions after the baseline, children before parents.
-NEW_TABLES_CHILD_FIRST = ("usage_counters", "diagnosis_turns", "diagnosis_sessions", "components", "assets")
+NEW_TABLES_CHILD_FIRST = ("diagnostics_history", "usage_counters", "diagnosis_turns", "diagnosis_sessions", "components", "assets")
 # name -> (table, columns, referred table, referred columns, ON DELETE, ON UPDATE)
 EXPECTED_FOREIGN_KEYS = {
     "fk_cycle_phases_family": ("cycle_phases", ["family_id"], "product_families", ["id"], "RESTRICT", "CASCADE"),
@@ -160,6 +177,8 @@ EXPECTED_FOREIGN_KEYS = {
         "SET NULL",
         "CASCADE",
     ),
+    "fk_diagnostics_updated_by": ("diagnostics", ["updated_by"], "users", ["id"], "RESTRICT", "CASCADE"),
+    "fk_diagnostics_history_user": ("diagnostics_history", ["changed_by"], "users", ["id"], "SET NULL", "CASCADE"),
     "fk_diagnosis_turns_session": ("diagnosis_turns", ["session_id"], "diagnosis_sessions", ["id"], "CASCADE", "CASCADE"),
 }
 EXPECTED_UNIQUE_CONSTRAINTS = {
@@ -200,6 +219,9 @@ EXPECTED_INDEXES = {
     "idx_diagnosis_sessions_station": ("diagnosis_sessions", ["station_asset_id"]),
     "idx_diagnosis_sessions_machine": ("diagnosis_sessions", ["machine_asset_id"]),
     "idx_diagnosis_sessions_resolved": ("diagnosis_sessions", ["resolved_diagnostic_id"]),
+    "idx_diagnostics_updated_by": ("diagnostics", ["updated_by"]),
+    "idx_diagnostics_history_diagnostic": ("diagnostics_history", ["diagnostic_id"]),
+    "idx_diagnostics_history_user": ("diagnostics_history", ["changed_by"]),
 }
 EXPECTED_CHECKS = {
     ("users", "chk_users_role"),
@@ -208,6 +230,8 @@ EXPECTED_CHECKS = {
     ("diagnosis_sessions", "chk_diagnosis_sessions_outcome"),
     ("diagnosis_sessions", "chk_diagnosis_sessions_status"),
     ("diagnosis_sessions", "chk_diagnosis_sessions_confidence"),
+    ("diagnostics", "chk_diagnostics_validation_status"),
+    ("diagnostics_history", "chk_diagnostics_history_operation"),
 }
 # MySQL needs no CHECK here: the column is SMALLINT UNSIGNED.
 EXPECTED_SQLITE_ONLY_CHECKS = {("cycle_phases", "chk_cycle_phases_phase_number")}

@@ -4,7 +4,9 @@ import ContextSelector from "../components/ContextSelector.jsx";
 import CsvImportPanel from "../components/CsvImportPanel.jsx";
 import DiagnosticForm from "../components/DiagnosticForm.jsx";
 import DiagnosticsTable from "../components/DiagnosticsTable.jsx";
+import HistoryPanel from "../components/HistoryPanel.jsx";
 import TopBar from "../components/TopBar.jsx";
+import ValidationDialog from "../components/ValidationDialog.jsx";
 import { useAuthGuard } from "../hooks/useAuthGuard.js";
 import {
   createAsset,
@@ -13,6 +15,7 @@ import {
   deleteDiagnostic,
   downloadImportTemplate,
   exportDiagnosticsCsv,
+  getDiagnosticHistory,
   getFamilies,
   getPhases,
   importDiagnosticsCsv,
@@ -20,6 +23,7 @@ import {
   listComponents,
   listDiagnostics,
   updateDiagnostic,
+  validateDiagnostic,
 } from "../services/api.js";
 import { saveBlob } from "../utils/saveFile.js";
 
@@ -35,7 +39,11 @@ const SEARCH_DELAY_MS = 300;
 export default function KnowledgeBasePage({ user, onLogout }) {
   const [families, setFamilies] = useState([]);
   const [phasesByFamily, setPhasesByFamily] = useState({});
-  const [filters, setFilters] = useState({ familyId: null, cyclePhaseId: null, search: "" });
+  const [filters, setFilters] = useState({ familyId: null, cyclePhaseId: null, search: "", validationStatus: "" });
+  // Values of the form waiting for the "validate now / leave in review" choice.
+  const [pendingValues, setPendingValues] = useState(null);
+  // null = closed; otherwise { diagnosticId, entries }.
+  const [history, setHistory] = useState(null);
   const [diagnostics, setDiagnostics] = useState([]);
   const [assets, setAssets] = useState([]);
   const [components, setComponents] = useState([]);
@@ -142,7 +150,14 @@ export default function KnowledgeBasePage({ user, onLogout }) {
     setEditing(diagnostic);
   }
 
-  async function handleSave(values) {
+  // Saving always goes through the dialog: the expert decides whether the chat proposes it now.
+  function handleSave(values) {
+    setPendingValues(values);
+  }
+
+  async function saveWithStatus(validationStatus) {
+    const values = { ...pendingValues, validation_status: validationStatus };
+    setPendingValues(null);
     setSaving(true);
     setFormError(null);
     try {
@@ -157,6 +172,24 @@ export default function KnowledgeBasePage({ user, onLogout }) {
       setFormError(err.message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleValidate(diagnostic) {
+    try {
+      await guarded(validateDiagnostic)(diagnostic.id);
+      reload();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleHistory(diagnostic) {
+    try {
+      const entries = await guarded(getDiagnosticHistory)(diagnostic.id);
+      setHistory({ diagnosticId: diagnostic.id, entries });
+    } catch (err) {
+      setError(err.message);
     }
   }
 
@@ -200,6 +233,10 @@ export default function KnowledgeBasePage({ user, onLogout }) {
             </button>
           </div>
 
+          {pendingValues && <ValidationDialog onChoose={saveWithStatus} onCancel={() => setPendingValues(null)} />}
+          {history && (
+            <HistoryPanel diagnosticId={history.diagnosticId} entries={history.entries} onClose={() => setHistory(null)} />
+          )}
           {editing && (
             <DiagnosticForm
               key={editing.id ?? "new"}
@@ -231,6 +268,17 @@ export default function KnowledgeBasePage({ user, onLogout }) {
               phasePlaceholder="Tutte"
             />
             <label>
+              Stato
+              <select
+                value={filters.validationStatus}
+                onChange={(event) => setFilters((current) => ({ ...current, validationStatus: event.target.value }))}
+              >
+                <option value="">Tutte</option>
+                <option value="draft">Da validare</option>
+                <option value="validated">Convalidate</option>
+              </select>
+            </label>
+            <label>
               Cerca
               <input
                 type="search"
@@ -247,7 +295,13 @@ export default function KnowledgeBasePage({ user, onLogout }) {
               {error}
             </p>
           )}
-          <DiagnosticsTable diagnostics={diagnostics} onEdit={openForm} onDelete={handleDelete} />
+          <DiagnosticsTable
+            diagnostics={diagnostics}
+            onEdit={openForm}
+            onDelete={handleDelete}
+            onValidate={handleValidate}
+            onHistory={handleHistory}
+          />
         </section>
 
         <CsvImportPanel

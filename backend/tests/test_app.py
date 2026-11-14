@@ -81,6 +81,8 @@ def test_openapi_documents_every_route(app: FastAPI) -> None:
         "/diagnostics/import-template",
         "/diagnostics/import",
         "/diagnostics/{diagnostic_id}",
+        "/diagnostics/{diagnostic_id}/validate",
+        "/diagnostics/{diagnostic_id}/history",
         "/setup/status",
         "/setup",
         "/users",

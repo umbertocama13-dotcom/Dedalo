@@ -9,8 +9,8 @@ from typing import Any
 from fastapi import HTTPException, status
 from sqlalchemy import Connection
 
-from app.repositories import catalog_repository, diagnostics_repository
-from app.schemas.knowledge_base import DiagnosticIn, DiagnosticOut
+from app.repositories import catalog_repository, diagnostics_repository, history_repository
+from app.schemas.knowledge_base import DiagnosticIn, DiagnosticOut, HistoryEntryOut
 from app.services import consultation_log_service, csv_service
 from app.services.catalog_service import validate_family_phase
 from app.services.component_service import validate_diagnostic_component
@@ -21,6 +21,7 @@ def list_diagnostics(
     family_id: int | None = None,
     cycle_phase_id: int | None = None,
     search: str | None = None,
+    validation_status: str | None = None,
 ) -> list[DiagnosticOut]:
     """Lists diagnostics, optionally filtered.
 
@@ -29,11 +30,12 @@ def list_diagnostics(
         family_id: Only rows scoped to this family.
         cycle_phase_id: Only rows scoped to this phase.
         search: Substring searched in symptom, component, cause and solution.
+        validation_status: Only "draft" (to validate) or only "validated" rows.
 
     Returns:
         The diagnostics ordered by id.
     """
-    rows = diagnostics_repository.list_diagnostics(connection, family_id, cycle_phase_id, search)
+    rows = diagnostics_repository.list_diagnostics(connection, family_id, cycle_phase_id, search, validation_status)
     return [DiagnosticOut.model_validate(row) for row in rows]
 
 
@@ -83,18 +85,22 @@ def create_diagnostic(
     validate_family_phase(connection, data.family_id, data.cycle_phase_id)
     validate_diagnostic_component(connection, data.component_id)
     new_id = diagnostics_repository.insert_diagnostic(connection, **data.model_dump(), created_by=created_by)
+    history_repository.record(connection, new_id, "create", created_by)
     if source_conversation_id is not None:
         consultation_log_service.discard_session(connection, source_conversation_id)
     return get_diagnostic(connection, new_id)
 
 
-def update_diagnostic(connection: Connection, diagnostic_id: int, data: DiagnosticIn) -> DiagnosticOut:
-    """Replaces the fields of a diagnostic.
+def update_diagnostic(
+    connection: Connection, diagnostic_id: int, data: DiagnosticIn, updated_by: int | None = None
+) -> DiagnosticOut:
+    """Replaces the fields of a diagnostic, its validation status included.
 
     Args:
         connection: Open database connection.
         diagnostic_id: Id of the diagnostic.
         data: New validated fields.
+        updated_by: Expert making the change (stored on the row and in the history).
 
     Returns:
         The updated diagnostic.
@@ -106,20 +112,68 @@ def update_diagnostic(connection: Connection, diagnostic_id: int, data: Diagnost
     get_diagnostic(connection, diagnostic_id)
     validate_family_phase(connection, data.family_id, data.cycle_phase_id)
     validate_diagnostic_component(connection, data.component_id)
-    diagnostics_repository.update_diagnostic(connection, diagnostic_id, **data.model_dump())
+    diagnostics_repository.update_diagnostic(connection, diagnostic_id, **data.model_dump(), updated_by=updated_by)
+    history_repository.record(connection, diagnostic_id, "update", updated_by)
     return get_diagnostic(connection, diagnostic_id)
 
 
-def delete_diagnostic(connection: Connection, diagnostic_id: int) -> None:
-    """Deletes a diagnostic.
+def validate_diagnostic(connection: Connection, diagnostic_id: int, validated_by: int) -> DiagnosticOut:
+    """Marks a diagnostic as validated, so the chat proposes it. Any expert can do it.
+
+    Validating an already validated diagnostic changes nothing and writes no history.
+
+    Args:
+        connection: Open database connection.
+        diagnostic_id: Id of the diagnostic.
+        validated_by: Expert validating it.
+
+    Returns:
+        The validated diagnostic.
+
+    Raises:
+        HTTPException: 404 if it does not exist.
+    """
+    current = get_diagnostic(connection, diagnostic_id)
+    if current.validation_status == "validated":
+        return current
+    diagnostics_repository.set_validation_status(connection, diagnostic_id, "validated", validated_by)
+    history_repository.record(connection, diagnostic_id, "validate", validated_by)
+    return get_diagnostic(connection, diagnostic_id)
+
+
+def get_history(connection: Connection, diagnostic_id: int) -> list[HistoryEntryOut]:
+    """Returns the history of a diagnostic, also after it was deleted.
 
     Args:
         connection: Open database connection.
         diagnostic_id: Id of the diagnostic.
 
+    Returns:
+        The history entries, oldest first.
+
+    Raises:
+        HTTPException: 404 if the diagnostic has neither a row nor any history.
+    """
+    entries = history_repository.list_history(connection, diagnostic_id)
+    if not entries:
+        get_diagnostic(connection, diagnostic_id)
+    return [HistoryEntryOut.model_validate(entry) for entry in entries]
+
+
+def delete_diagnostic(connection: Connection, diagnostic_id: int, deleted_by: int | None = None) -> None:
+    """Deletes a diagnostic, keeping a copy of its last state in the history.
+
+    Args:
+        connection: Open database connection.
+        diagnostic_id: Id of the diagnostic.
+        deleted_by: Expert deleting it.
+
     Raises:
         HTTPException: 404 if it does not exist.
     """
+    # Copied first: after the delete there is nothing left to copy. Rolled back with the
+    # request transaction if the delete fails.
+    history_repository.record(connection, diagnostic_id, "delete", deleted_by)
     if not diagnostics_repository.delete_diagnostic(connection, diagnostic_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Diagnostic not found")
 

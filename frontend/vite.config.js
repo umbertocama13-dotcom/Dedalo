@@ -13,5 +13,8 @@ export default defineConfig({
     include: ['src/**/*.test.{js,jsx}'],
     // Tests must never reach a real backend: a fixed address makes a forgotten mock fail loudly.
     env: { VITE_API_URL: 'http://backend.test' },
+    // user-event simulates every keystroke: with all test files running in parallel the
+    // default 5 s limit was exceeded by tests that are correct, just long.
+    testTimeout: 20000,
   },
 })

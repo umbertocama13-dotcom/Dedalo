@@ -15,6 +15,7 @@ Stato al 16/09/2026: **v2 completa** e **app desktop per Windows costruita**. Ba
   - [Test del frontend](#test-del-frontend)
   - [1.2 Anagrafica impianti e componenti](#12-anagrafica-impianti-e-componenti)
   - [1.3 Registro delle consultazioni](#13-registro-delle-consultazioni)
+  - [1.5 Tracciabilità e validazione](#15-tracciabilità-e-validazione)
 - [Parte 0 — App desktop per Windows](#parte-0--app-desktop-per-windows)
 
 - [Parte 1 — v2: ricerca semantica, conversazione, interfaccia esperto, CSV](#parte-1--v2)
@@ -158,6 +159,26 @@ Correzione (`app/db.py`): la ricetta della documentazione di SQLAlchemy. Il driv
 - Chi conosce un `conversation_id` può registrare l'esito di quella conversazione: gli UUID non sono indovinabili e l'uso è su LAN, ma il controllo "solo l'autore" non c'è (con `LOG_USER_ID=false` non sarebbe nemmeno possibile).
 - Se un client riusa lo stesso `conversation_id` cambiando contesto, la sessione tiene il contesto del primo turno (l'interfaccia genera un id nuovo a ogni cambio).
 - I test delle migrazioni su MySQL crescono con ogni migrazione (ognuno ricrea le tabelle eseguendole tutte): la suite leggera ora impiega circa 4 minuti su questa macchina, contro i 2 di prima.
+
+## 1.5 Tracciabilità e validazione
+
+**Problema.** Con più esperti serve sapere chi ha cambiato cosa, e una diagnosi sbagliata o non ancora controllata non deve arrivare agli operatori (limite 14).
+
+### Scelte
+
+- **`validation_status`** (`draft` / `validated`, migrazione `0005`). Le righe esistenti diventano `validated` (erano già visibili in chat). Il filtro è nella query dei candidati (`list_candidates`), non nella cache degli embedding, che lavora per testo: una bozza viene comunque calcolata e diventa candidata appena convalidata, senza ricalcoli.
+- **La finestra *Convalidare la diagnosi?* compare a ogni salvataggio**, creazione e modifica. Il piano la chiedeva alla creazione e alla modifica di una diagnosi convalidata; mostrarla anche quando si modifica una bozza è stato più semplice (un solo percorso) e permette di convalidare mentre si corregge. Nell'API il campo `validation_status` vale `validated` se assente, così i client scritti prima continuano a creare diagnosi visibili (invariante 6).
+- **Chi convalida**: qualsiasi `expert`, anche l'autore (`POST /diagnostics/{id}/validate`). Convalidare una diagnosi già convalidata non cambia nulla e non scrive storico.
+- **Storico** (`diagnostics_history`): una copia completa della riga dopo ogni `create`, `update`, `validate`, `import`, e prima di un `delete` (l'ultimo stato). Ho aggiunto `validate` all'elenco del piano, perché la convalida cambia ciò che vedono gli operatori. `diagnostic_id` **senza chiave esterna**: lo storico di una diagnosi eliminata deve restare. La copia avviene con un `INSERT ... SELECT` nella stessa transazione della modifica, quindi uno storico senza modifica (o viceversa) è impossibile.
+- **`updated_by`** su `diagnostics`, valorizzato da modifiche, convalide e import.
+- **CSV**: colonna facoltativa `validation_status`. Senza la colonna, o con la cella vuota, la riga entra come **bozza**, anche se aggiorna una diagnosi convalidata (criterio del piano: "un file v2 senza la colonna importa tutto come draft"). Un export reimportato tale e quale non cambia nulla, perché contiene lo stato.
+- **Finestra nativa `<dialog>`** con `showModal()`: blocca il resto della pagina e si chiude con Esc senza codice in più.
+
+### Limiti
+
+- Nessun ripristino automatico da storico: si consulta e si ricopia a mano (il piano lo esclude in questa fase).
+- Lo storico non registra le modifiche fatte prima di questa versione.
+- Un import che rimette in bozza molte diagnosi convalidate (file senza la colonna) le toglie dalla chat finché non vengono riconvalidate una per una: è voluto, ma va saputo prima di caricare un file vecchio. L'anteprima lo mostra come "da modificare".
 
 ---
 
@@ -593,7 +614,7 @@ Distacco tra le prime due ipotesi con sintomi diversi, sulle frasi della fixture
 
 12. ~~Conversazione non salvata~~: registro delle consultazioni ed esiti introdotti (vedi *Fase 1 → 1.3*).
 13. **Famiglie, fasi e utenti** non si gestiscono dall'interfaccia (SQL o Swagger). Eliminare una famiglia usata è bloccato dalle FK.
-14. **Nessuna cronologia delle modifiche** alla knowledge base: una diagnosi modificata o eliminata non si recupera.
+14. ~~Nessuna cronologia delle modifiche~~: storico e validazione introdotti (vedi *Fase 1 → 1.5*); il ripristino resta manuale.
 15. **Token non revocabile** prima della scadenza, **token in `sessionStorage`** leggibile da JavaScript, **nessun rate limiting** sul login, **credenziali demo** nel seed (invariati dalla v1).
 16. **Messaggi di errore del backend in inglese**, tranne l'import CSV.
 17. ~~Nessun test automatico del frontend~~: introdotti Vitest e React Testing Library (vedi *Fase 1 → Test del frontend*); i componenti esistenti sono coperti solo in parte.

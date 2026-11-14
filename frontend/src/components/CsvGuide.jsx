@@ -128,6 +128,17 @@ export default function CsvGuide({ families, phasesByFamily }) {
               </td>
               <td>SENS-PAL-20</td>
             </tr>
+            <tr>
+              <td>
+                <code>validation_status</code>
+              </td>
+              <td>No</td>
+              <td>
+                <code>validated</code> = proposta subito in chat; <code>draft</code> o vuota = in revisione, da validare
+                nella tabella. Un file senza questa colonna carica tutte le righe in revisione.
+              </td>
+              <td>draft</td>
+            </tr>
           </tbody>
         </table>
       </div>

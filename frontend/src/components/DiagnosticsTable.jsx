@@ -9,11 +9,17 @@ function scopeLabel(diagnostic) {
 }
 
 /**
- * Table of diagnostics with edit and delete actions.
+ * Table of diagnostics with edit, validate, history and delete actions.
  *
- * @param {{ diagnostics: Array<object>, onEdit: (diagnostic: object) => void, onDelete: (diagnostic: object) => void }} props
+ * @param {{
+ *   diagnostics: Array<object>,
+ *   onEdit: (diagnostic: object) => void,
+ *   onDelete: (diagnostic: object) => void,
+ *   onValidate: (diagnostic: object) => void,
+ *   onHistory: (diagnostic: object) => void,
+ * }} props
  */
-export default function DiagnosticsTable({ diagnostics, onEdit, onDelete }) {
+export default function DiagnosticsTable({ diagnostics, onEdit, onDelete, onValidate, onHistory }) {
   if (diagnostics.length === 0) {
     return <p className="hint">Nessuna diagnosi corrisponde ai filtri.</p>;
   }
@@ -37,7 +43,10 @@ export default function DiagnosticsTable({ diagnostics, onEdit, onDelete }) {
         <tbody>
           {diagnostics.map((diagnostic) => (
             <tr key={diagnostic.id}>
-              <td>{diagnostic.id}</td>
+              <td>
+                {diagnostic.id}
+                {diagnostic.validation_status === "draft" && <span className="badge draft">in revisione</span>}
+              </td>
               <td>{scopeLabel(diagnostic)}</td>
               <td>{diagnostic.symptom_description}</td>
               <td>
@@ -47,8 +56,16 @@ export default function DiagnosticsTable({ diagnostics, onEdit, onDelete }) {
               <td className="long-text">{diagnostic.probable_cause}</td>
               <td className="long-text">{diagnostic.recommended_solution}</td>
               <td className="actions">
+                {diagnostic.validation_status === "draft" && (
+                  <button type="button" onClick={() => onValidate(diagnostic)}>
+                    Valida
+                  </button>
+                )}
                 <button type="button" className="secondary" onClick={() => onEdit(diagnostic)}>
                   Modifica
+                </button>
+                <button type="button" className="secondary" onClick={() => onHistory(diagnostic)}>
+                  Storico
                 </button>
                 <button type="button" className="danger" onClick={() => onDelete(diagnostic)}>
                   Elimina

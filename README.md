@@ -311,7 +311,10 @@ Link **Knowledge base** nella barra in alto.
 
 - **Filtri** per famiglia e fase, **ricerca** su sintomo, componente, causa e soluzione. Il filtro famiglia mostra solo le diagnosi scritte per quella famiglia, non quelle generiche.
 - **Nuova diagnosi** / **Modifica**: sintomo, componente, causa, soluzione e ambito. Famiglia vuota = tutte le famiglie; fase vuota = tutta la famiglia.
-- **Elimina** chiede conferma: l'operazione non si annulla.
+- **Salva** apre sempre la domanda *Convalidare la diagnosi?*: **Convalida subito** (gli operatori la vedono da adesso) oppure **Lascia in revisione** (bozza, non compare in chat). Vale anche per le modifiche: una diagnosi convalidata lasciata in revisione sparisce dalla chat finché qualcuno non la riconvalida.
+- **Stato** (filtro *Da validare*) e pulsante **Valida** sulle bozze: qualsiasi esperto può convalidare, anche l'autore.
+- **Storico**: ogni creazione, modifica, convalida, import ed eliminazione lascia una copia della riga con autore e data. Lo storico resta anche dopo l'eliminazione (si consulta, non si ripristina in automatico).
+- **Elimina** chiede conferma.
 - **Import ed export CSV**: vedi la guida qui sotto, riportata anche nella pagina.
 
 Ogni modifica è visibile subito in chat, senza riavvii.
@@ -349,6 +352,7 @@ Link **Impianti** nella barra in alto.
 | `affected_component` | sì | il componente, massimo 150 caratteri |
 | `probable_cause` | sì | la causa probabile |
 | `recommended_solution` | sì | la procedura da seguire |
+| `validation_status` | no | `validated` = proposta subito in chat; `draft` o vuota = **in revisione**. Un file **senza** questa colonna carica tutte le righe (nuove e modificate) in revisione: un caricamento in blocco va controllato prima di arrivare agli operatori |
 | `component_code` | no | codice di un componente della pagina Impianti (maiuscole e minuscole non contano): collega la diagnosi a quella macchina. Vuota = valida per tutte le macchine. Un codice inesistente o disattivato è un errore. Un file **senza** questa colonna (export precedenti) non cambia i collegamenti già fatti |
 
 ### Regole
@@ -532,8 +536,10 @@ Documentazione interattiva su http://127.0.0.1:8000/docs. Tutti gli endpoint tra
 | GET | `/diagnosis/sessions/{conversation_id}` | expert | una conversazione con i turni |
 | GET | `/diagnosis/sessions/export?date_from=&date_to=` | expert | conversazioni in CSV, una riga per turno (da usare prima di eliminarle) |
 | DELETE | `/diagnosis/sessions/{conversation_id}` | expert | somma la conversazione ai contatori d'uso e la elimina |
-| GET | `/diagnostics?family_id=&cycle_phase_id=&search=` | tutti | elenco delle diagnosi, filtri facoltativi |
+| GET | `/diagnostics?family_id=&cycle_phase_id=&search=&validation_status=` | tutti | elenco delle diagnosi, filtri facoltativi (`draft` / `validated`) |
 | GET | `/diagnostics/{diagnostic_id}` | tutti | dettaglio |
+| POST | `/diagnostics/{diagnostic_id}/validate` | expert | convalida una bozza (la chat la propone da subito) |
+| GET | `/diagnostics/{diagnostic_id}/history` | expert | storico delle modifiche, anche di una diagnosi eliminata |
 | POST | `/diagnostics?source_conversation_id=` | expert | crea; con `source_conversation_id` elimina nella stessa transazione la conversazione registrata da cui nasce |
 | PUT | `/diagnostics/{diagnostic_id}` | expert | sostituisce |
 | DELETE | `/diagnostics/{diagnostic_id}` | expert | elimina |

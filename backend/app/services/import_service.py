@@ -2,6 +2,9 @@
 
 Rows with an id update that diagnostic, rows without id create a new one, and
 diagnostics missing from the file are left untouched: a CSV never deletes anything.
+Imported rows are drafts unless the file says "validated" (validation_status column):
+a bulk load must be reviewed before the chat proposes it. Every written row leaves an
+"import" entry in the history.
 Error messages are in Italian because the expert reads them directly.
 """
 
@@ -10,7 +13,7 @@ from typing import Any
 from fastapi import HTTPException, status
 from sqlalchemy import Connection
 
-from app.repositories import catalog_repository, components_repository, diagnostics_repository
+from app.repositories import catalog_repository, components_repository, diagnostics_repository, history_repository
 from app.schemas.knowledge_base import ImportReport, ImportRowError
 from app.services.csv_service import CsvRow, parse_diagnostics_csv
 
@@ -24,6 +27,7 @@ _EDITABLE_FIELDS = (
     "family_id",
     "cycle_phase_id",
     "component_id",
+    "validation_status",
 )
 
 
@@ -83,9 +87,11 @@ def import_diagnostics_csv(connection: Connection, data: bytes, created_by: int,
 
     # Every write runs in the request transaction: if one fails, get_connection rolls back all of them.
     for fields in to_create:
-        diagnostics_repository.insert_diagnostic(connection, **fields, created_by=created_by)
+        new_id = diagnostics_repository.insert_diagnostic(connection, **fields, created_by=created_by)
+        history_repository.record(connection, new_id, "import", created_by)
     for diagnostic_id, fields in to_update:
-        diagnostics_repository.update_diagnostic(connection, diagnostic_id, **fields)
+        diagnostics_repository.update_diagnostic(connection, diagnostic_id, **fields, updated_by=created_by)
+        history_repository.record(connection, diagnostic_id, "import", created_by)
     return report.model_copy(update={"applied": True})
 
 
@@ -185,5 +191,6 @@ def _resolve(
         "family_id": family_id,
         "cycle_phase_id": cycle_phase_id,
         "component_id": component_id,
+        "validation_status": row.validation_status or "draft",
     }
     return {name: values[name] for name in _EDITABLE_FIELDS}, []

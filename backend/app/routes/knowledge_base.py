@@ -1,13 +1,13 @@
 """Knowledge base endpoints: reading is open to every authenticated user; writing, export and import are expert-only."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, UploadFile, status
 
 from app.dependencies import CurrentUser, DbConnection, ExpertUser
 from app.schemas.common import MessageResponse
-from app.schemas.knowledge_base import DiagnosticIn, DiagnosticOut, ImportReport
+from app.schemas.knowledge_base import DiagnosticIn, DiagnosticOut, HistoryEntryOut, ImportReport
 from app.services import import_service
 from app.services import knowledge_base_service as kb
 
@@ -23,9 +23,10 @@ def list_diagnostics(
     family_id: Annotated[int | None, Query(gt=0)] = None,
     cycle_phase_id: Annotated[int | None, Query(gt=0)] = None,
     search: Annotated[str | None, Query(max_length=100)] = None,
+    validation_status: Literal["draft", "validated"] | None = None,
 ) -> list[DiagnosticOut]:
-    """Lists diagnostics, optionally filtered by family, phase and text."""
-    return kb.list_diagnostics(connection, family_id, cycle_phase_id, search)
+    """Lists diagnostics, optionally filtered by family, phase, text and validation status."""
+    return kb.list_diagnostics(connection, family_id, cycle_phase_id, search, validation_status)
 
 
 # The fixed paths below are declared before "/{diagnostic_id}": routes are matched in
@@ -77,15 +78,27 @@ def create_diagnostic(
 
 
 @router.put("/{diagnostic_id}", response_model=DiagnosticOut)
-def update_diagnostic(diagnostic_id: int, body: DiagnosticIn, _: ExpertUser, connection: DbConnection) -> DiagnosticOut:
-    """Replaces a diagnostic (expert only)."""
-    return kb.update_diagnostic(connection, diagnostic_id, body)
+def update_diagnostic(diagnostic_id: int, body: DiagnosticIn, expert: ExpertUser, connection: DbConnection) -> DiagnosticOut:
+    """Replaces a diagnostic, validation status included (expert only)."""
+    return kb.update_diagnostic(connection, diagnostic_id, body, updated_by=expert.id)
+
+
+@router.post("/{diagnostic_id}/validate", response_model=DiagnosticOut)
+def validate_diagnostic(diagnostic_id: int, expert: ExpertUser, connection: DbConnection) -> DiagnosticOut:
+    """Validates a draft diagnostic, so the chat proposes it (any expert)."""
+    return kb.validate_diagnostic(connection, diagnostic_id, validated_by=expert.id)
+
+
+@router.get("/{diagnostic_id}/history", response_model=list[HistoryEntryOut])
+def get_history(diagnostic_id: int, _: ExpertUser, connection: DbConnection) -> list[HistoryEntryOut]:
+    """Returns every change of a diagnostic, also after it was deleted (expert only)."""
+    return kb.get_history(connection, diagnostic_id)
 
 
 @router.delete("/{diagnostic_id}", response_model=MessageResponse)
-def delete_diagnostic(diagnostic_id: int, _: ExpertUser, connection: DbConnection) -> MessageResponse:
-    """Deletes a diagnostic (expert only)."""
-    kb.delete_diagnostic(connection, diagnostic_id)
+def delete_diagnostic(diagnostic_id: int, expert: ExpertUser, connection: DbConnection) -> MessageResponse:
+    """Deletes a diagnostic; its history stays (expert only)."""
+    kb.delete_diagnostic(connection, diagnostic_id, deleted_by=expert.id)
     return MessageResponse(message="Diagnostic deleted")
 
 

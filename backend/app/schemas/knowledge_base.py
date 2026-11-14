@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -27,6 +27,9 @@ class DiagnosticIn(BaseModel):
     cycle_phase_id: int | None = Field(default=None, gt=0)
     # Optional link to a registered component; affected_component stays the text shown.
     component_id: int | None = Field(default=None, gt=0)
+    # Chosen by the expert in the confirmation dialog. "validated" by default, so clients
+    # written before validation existed keep creating diagnostics visible in the chat.
+    validation_status: Literal["draft", "validated"] = "validated"
 
     @model_validator(mode="after")
     def _phase_requires_family(self) -> Self:
@@ -52,9 +55,30 @@ class DiagnosticOut(BaseModel):
     component_id: int | None = None
     component_code: str | None = None
     component_name: str | None = None
+    validation_status: Literal["draft", "validated"] = "validated"
     created_by: int
     created_at: datetime
+    updated_by: int | None = None
     updated_at: datetime
+
+
+class HistoryEntryOut(BaseModel):
+    """The state of a diagnostic after one change (before it, for a delete)."""
+
+    id: int
+    diagnostic_id: int
+    operation: Literal["create", "update", "validate", "import", "delete"]
+    changed_by: int | None
+    changed_by_username: str | None
+    changed_at: datetime
+    symptom_description: str
+    affected_component: str
+    probable_cause: str
+    recommended_solution: str
+    family_id: int | None
+    cycle_phase_id: int | None
+    component_id: int | None
+    validation_status: Literal["draft", "validated"]
 
 
 class ImportRowError(BaseModel):

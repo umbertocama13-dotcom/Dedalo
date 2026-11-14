@@ -26,10 +26,13 @@ CSV_COLUMNS = (
     "probable_cause",
     "recommended_solution",
     "component_code",
+    "validation_status",
 )
 # phase_name is exported for readability only: on import the phase is identified by its number.
-# component_code is optional, so files written before it existed are still accepted.
-OPTIONAL_COLUMNS = ("phase_name", "component_code")
+# component_code and validation_status are optional, so files written before they existed
+# are still accepted.
+OPTIONAL_COLUMNS = ("phase_name", "component_code", "validation_status")
+VALIDATION_STATUSES = ("draft", "validated")
 REQUIRED_COLUMNS = tuple(column for column in CSV_COLUMNS if column not in OPTIONAL_COLUMNS)
 TEXT_LIMITS = {
     "symptom_description": MAX_SYMPTOM_LENGTH,
@@ -58,6 +61,8 @@ class CsvRow:
     probable_cause: str
     recommended_solution: str
     component_code: str | None = None
+    # None = empty cell or no column: the import stores the row as a draft.
+    validation_status: str | None = None
 
 
 @dataclass(frozen=True)
@@ -141,8 +146,9 @@ def parse_diagnostics_csv(data: bytes, max_rows: int = MAX_ROWS) -> ParsedCsv:
         return ParsedCsv(errors=[CsvError(line=1, column=None, message=message)])
 
     positions = {column: header.index(column) for column in REQUIRED_COLUMNS}
-    if "component_code" in header:
-        positions["component_code"] = header.index("component_code")
+    for column in ("component_code", "validation_status"):
+        if column in header:
+            positions[column] = header.index(column)
     parsed = ParsedCsv(has_component_column="component_code" in header)
     first_line_of_ids: dict[int, int] = {}
     data_rows = 0
@@ -182,6 +188,7 @@ def parse_diagnostics_csv(data: bytes, max_rows: int = MAX_ROWS) -> ParsedCsv:
                 probable_cause=cells["probable_cause"],
                 recommended_solution=cells["recommended_solution"],
                 component_code=cells.get("component_code") or None,
+                validation_status=cells.get("validation_status", "").casefold() or None,
             )
         )
 
@@ -205,6 +212,12 @@ def _validate_cells(cells: dict[str, str], line: int, first_line_of_ids: dict[in
     for column in ("id", "phase_number"):
         if cells[column] and not _is_positive_int(cells[column]):
             errors.append(CsvError(line, column, f"«{cells[column]}» non è un numero intero positivo."))
+
+    status = cells.get("validation_status", "")
+    if status and status.casefold() not in VALIDATION_STATUSES:
+        errors.append(
+            CsvError(line, "validation_status", f"stato «{status}» non valido: usa draft, validated o lascia vuoto (= draft).")
+        )
 
     if cells["phase_number"] and not cells["family_name"]:
         errors.append(
