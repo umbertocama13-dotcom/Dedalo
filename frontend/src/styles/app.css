@@ -670,3 +670,43 @@ button.link-button {
   border-bottom: 1px solid #e8c766;
   color: #5c3d00;
 }
+
+/* --- Report --- */
+
+.usage-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.75rem;
+}
+
+.usage-card {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  border: 1px solid #d5dae3;
+  border-radius: 6px;
+  background: #f8f9fb;
+}
+
+.usage-value {
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.session-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.session-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.session-turns {
+  margin: 0.5rem 0;
+}

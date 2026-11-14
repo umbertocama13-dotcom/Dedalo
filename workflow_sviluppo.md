@@ -17,6 +17,7 @@ Stato al 16/09/2026: **v2 completa** e **app desktop per Windows costruita**. Ba
   - [1.3 Registro delle consultazioni](#13-registro-delle-consultazioni)
   - [1.5 Tracciabilità e validazione](#15-tracciabilità-e-validazione)
   - [1.6 Utenti, catalogo e installazione server](#16-utenti-catalogo-e-installazione-server)
+  - [1.4 Report](#14-report)
 - [Parte 0 — App desktop per Windows](#parte-0--app-desktop-per-windows)
 
 - [Parte 1 — v2: ricerca semantica, conversazione, interfaccia esperto, CSV](#parte-1--v2)
@@ -221,6 +222,19 @@ CRUD di famiglie e fasi per l'esperto. L'eliminazione controlla prima i riferime
 - L'immagine del backend pesa circa 2,2 GB (PyTorch CPU). Un'alternativa più leggera sarebbe il backend ONNX del desktop, ma richiede di esportare e distribuire il modello.
 - Il modello si scarica da Hugging Face al primo avvio. Per i server senza internet c'è la procedura manuale di `DEPLOY.md`, non provata qui.
 - Le immagini base sono fissate alla versione minore (`python:3.12-slim`, `mysql:8.4`, `nginx:1.28-alpine`, `node:24-alpine`), non a un digest: una build futura può prendere una patch più recente.
+
+## 1.4 Report
+
+- **Indicatori calcolati in SQL** (`reports_repository`): una sola query fa la `UNION ALL` dei contatori (`session_count`) e delle sessioni ancora registrate (una riga ciascuna, con `NULL` portati a `0` come nei contatori) e raggruppa per esito, stato e diagnosi risolutiva. Il service trasforma solo le quote in percentuali. `DATE()` dà il giorno di un `DATETIME` sia su MySQL sia su SQLite. Test dedicato: gli indicatori sono **identici** prima e dopo l'eliminazione di una sessione.
+- **"Diagnosi usata" = indicata come soluzione** (esito *Risolto* con l'ipotesi scelta). *Scartato* "mostrata tra le ipotesi": le ipotesi mostrate restano solo nei turni delle sessioni non ancora eliminate, quindi il conteggio si sarebbe svuotato a ogni pulizia. Le "mai usate" sono le diagnosi convalidate mai indicate come soluzione in tutto il registro, indipendentemente dai filtri ("mai" vuol dire mai).
+- **Filtro linea**: non c'è nell'interfaccia perché la linea è una sola per installazione (resta tra le dimensioni dei contatori). Il filtro macchina vale solo per l'elenco delle ricerche: la macchina non è una dimensione dei contatori (decisione del piano).
+- **Ricerche "senza risposta"** = `no_match` oppure confidenza bassa all'ultimo turno. L'elenco può mostrare anche tutte le ricerche, perché vanno eliminate anche quelle risolte, altrimenti il registro cresce senza limite.
+- **Crea diagnosi da questa ricerca**: form precompilato con il primo testo dell'operatore, famiglia e fase; poi la stessa domanda di convalida della knowledge base; poi `POST /diagnostics?source_conversation_id=`, che crea ed elimina in un'unica transazione (punto 1.3).
+
+### Limiti
+
+- Una diagnosi eliminata dopo essere stata usata resta nei conteggi delle "più usate" senza testo (mostrata come "diagnosi eliminata").
+- L'elenco delle ricerche non è paginato: va bene finché gli esperti le smaltiscono con regolarità.
 
 ---
 

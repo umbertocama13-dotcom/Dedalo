@@ -247,6 +247,39 @@ export function diagnose({ conversationId, familyId, cyclePhaseId, stationId, ma
   });
 }
 
+// Filters shared by the report calls: { dateFrom, dateTo, familyId, stationId, machineId }.
+function reportParams({ dateFrom, dateTo, familyId, stationId, machineId } = {}) {
+  return withoutEmptyValues({
+    date_from: dateFrom,
+    date_to: dateTo,
+    family_id: familyId,
+    station_asset_id: stationId,
+    machine_asset_id: machineId,
+  });
+}
+
+/** Usage indicators: consultations, outcomes, "no match" share, most and never used diagnoses. */
+export function getUsageReport(filters) {
+  const { machineId: _ignored, ...withoutMachine } = filters ?? {};
+  return request("/reports/usage", { params: reportParams(withoutMachine) });
+}
+
+/** Logged searches with their turns; onlyUnanswered = only "no match" or low confidence. */
+export function listLoggedSessions(filters, { onlyUnanswered }) {
+  return request(onlyUnanswered ? "/reports/unanswered" : "/diagnosis/sessions", { params: reportParams(filters) });
+}
+
+/** Resolves to { blob, filename }: one line per turn, to keep the texts before deleting. */
+export function exportLoggedSessions(filters) {
+  const { dateFrom, dateTo } = filters ?? {};
+  return request("/diagnosis/sessions/export", { params: reportParams({ dateFrom, dateTo }), asBlob: true });
+}
+
+/** Deletes a logged search after adding it to the usage counters. */
+export function discardSession(conversationId) {
+  return request(`/diagnosis/sessions/${conversationId}`, { method: "DELETE" });
+}
+
 /** Stores (or overwrites) how a logged conversation ended. */
 export function saveOutcome(conversationId, outcome) {
   return request(`/diagnosis/sessions/${conversationId}/outcome`, { method: "POST", json: outcome });

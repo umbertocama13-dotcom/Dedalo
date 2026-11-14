@@ -8,6 +8,7 @@ import ChatPage from "./pages/ChatPage.jsx";
 import KnowledgeBasePage from "./pages/KnowledgeBasePage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import PasswordPage from "./pages/PasswordPage.jsx";
+import ReportPage from "./pages/ReportPage.jsx";
 import SetupPage from "./pages/SetupPage.jsx";
 import UsersPage from "./pages/UsersPage.jsx";
 import { getCurrentUser, getSetupStatus, getToken, logout } from "./services/api.js";
@@ -100,6 +101,7 @@ export default function App() {
         <Route path="/users" element={expertOnly(<UsersPage user={user} onLogout={handleLogout} />)} />
         <Route path="/assets" element={expertOnly(<AssetsPage user={user} onLogout={handleLogout} />)} />
         <Route path="/catalog" element={expertOnly(<CatalogPage user={user} onLogout={handleLogout} />)} />
+        <Route path="/reports" element={expertOnly(<ReportPage user={user} onLogout={handleLogout} />)} />
         <Route
           path="/password"
           element={user ? <PasswordPage user={user} onLogout={handleLogout} /> : <Navigate to="/login" replace />}

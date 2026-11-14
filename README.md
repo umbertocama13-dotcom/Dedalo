@@ -325,6 +325,15 @@ Ogni modifica è visibile subito in chat, senza riavvii.
 
 - **Componente registrato** (facoltativo): collega la diagnosi a un componente della pagina Impianti, e quindi alla sua macchina. Il testo "*Componente*" resta quello mostrato all'operatore. Se la stazione, la macchina o il componente non esistono ancora, **Crea qui** li crea in ordine (stazione → macchina → componente) senza uscire dal form.
 
+### Report (solo `expert`)
+
+Link **Report** nella barra in alto.
+
+- **Indicatori** (filtri per periodo, famiglia, stazione): consultazioni, quota per esito, quota "nessun dato", diagnosi più usate (indicate come soluzione) e diagnosi convalidate mai usate. Comprendono anche le ricerche già eliminate, tramite i contatori d'uso.
+- **Ricerche da analizzare**: di default solo quelle **senza risposta sicura** ("nessun dato" o confidenza bassa), cioè i buchi della knowledge base. Togliendo la spunta compaiono tutte.
+- **Crea diagnosi da questa ricerca**: apre il form con il sintomo scritto dall'operatore; al salvataggio (con la domanda di convalida) la ricerca viene conteggiata ed **eliminata** nella stessa operazione. **Scarta**: la conteggia e la elimina senza creare nulla.
+- **Esporta in CSV** prima di eliminare: delle ricerche eliminate restano solo i conteggi, senza i testi (utili per ricalibrare le soglie).
+
 ### Utenti, password e catalogo
 
 - **Utenti** (solo `expert`): crea operatori ed esperti, **Reimposta password** (password dimenticata), **Disattiva** / **Riattiva**. Gli utenti non si eliminano: le loro ricerche e modifiche restano attribuite. Un utente disattivato perde l'accesso alla richiesta successiva, anche con la sessione aperta. Non si può disattivare il proprio account né l'ultimo esperto attivo.
@@ -570,6 +579,8 @@ Documentazione interattiva su http://127.0.0.1:8000/docs. Tutti gli endpoint tra
 | POST | `/diagnostics/import?dry_run=true` | expert | import CSV (`multipart/form-data`, campo `file`); `dry_run=false` scrive |
 | GET | `/setup/status` | pubblico | `{"needs_setup": true}` se non esiste ancora nessun utente |
 | POST | `/setup` | pubblico, **solo senza utenti** | crea il primo esperto, stabilimento e linea (`plant_code`, `plant_name`, `line_code`, `line_name`: tutti o nessuno) ed eventualmente carica le diagnosi di esempio |
+| GET | `/reports/unanswered?date_from=&date_to=&family_id=&station_asset_id=&machine_asset_id=` | expert | ricerche ancora registrate finite in "nessun dato" o a confidenza bassa |
+| GET | `/reports/usage?date_from=&date_to=&family_id=&station_asset_id=` | expert | indicatori d'uso (contatori + ricerche ancora registrate) |
 | GET | `/installation` | tutti | stabilimento e linea: `{"configured": false, ...}` finché non sono impostati |
 | POST | `/installation` | expert | imposta stabilimento e linea, una sola volta (409 se già impostati) |
 | GET | `/assets` | tutti | stabilimento, linea, stazioni e macchine (anche disattivate) |

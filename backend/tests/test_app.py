@@ -78,6 +78,8 @@ def test_openapi_documents_every_route(app: FastAPI) -> None:
         "/families/{family_id}",
         "/families/{family_id}/phases/{phase_id}",
         "/auth/password",
+        "/reports/unanswered",
+        "/reports/usage",
         "/users/{user_id}/password",
         "/users/{user_id}/active",
         "/diagnosis",

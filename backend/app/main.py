@@ -15,7 +15,7 @@ from app.config import Settings, get_settings
 from app.db import create_db_engine
 from app.logging_config import configure_logging
 from app.repositories import diagnostics_repository
-from app.routes import assets, auth, catalog, diagnosis, knowledge_base, setup, users
+from app.routes import assets, auth, catalog, diagnosis, knowledge_base, reports, setup, users
 from app.services import installation_service
 from app.services.login_attempts import LoginAttemptTracker
 from app.services.ai.factory import get_ai_provider
@@ -91,7 +91,16 @@ def create_app(
     )
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
 
-    routers = (assets.router, auth.router, catalog.router, diagnosis.router, knowledge_base.router, setup.router, users.router)
+    routers = (
+        assets.router,
+        auth.router,
+        catalog.router,
+        diagnosis.router,
+        knowledge_base.router,
+        reports.router,
+        setup.router,
+        users.router,
+    )
     for router in routers:
         app.include_router(router)
     if static_dir is not None:
