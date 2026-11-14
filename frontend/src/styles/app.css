@@ -572,3 +572,52 @@ button.choice.none {
   padding-left: 1.25rem;
   color: var(--error-text);
 }
+
+/* --- Plant registry (stations, machines, components) --- */
+
+.installation-fields {
+  border: 1px solid #d5dae3;
+  border-radius: 6px;
+  padding: 0.75rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.component-picker,
+.quick-create {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.quick-create {
+  border-left: 3px solid #d5dae3;
+  padding-left: 0.75rem;
+}
+
+.asset-tree ul {
+  list-style: none;
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+}
+
+.asset-tree li {
+  margin: 0.25rem 0;
+}
+
+.inactive-item > span,
+.inactive-item > strong {
+  color: #8a93a3;
+}
+
+.badge.inactive {
+  background: #eceff3;
+  color: #6b7280;
+}
+
+button.link-button {
+  background: none;
+  border: none;
+  color: #2557a7;
+  padding: 0 0.25rem;
+  text-decoration: underline;
+}

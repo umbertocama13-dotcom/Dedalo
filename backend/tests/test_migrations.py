@@ -29,7 +29,13 @@ import migrate
 from app.config import Settings, get_settings
 from app.db import create_db_engine
 from app.db_init import run_sqlite_scripts
-from app.db_migrations import BASELINE_REVISION, MIGRATIONS_DIR, UnsupportedDatabaseError, upgrade_database
+from app.db_migrations import (
+    BASELINE_REVISION,
+    LEGACY_V2_COLUMNS,
+    MIGRATIONS_DIR,
+    UnsupportedDatabaseError,
+    upgrade_database,
+)
 from tests.mysql_setup import run_mysql_test_scripts
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -56,8 +62,32 @@ EXPECTED_COLUMNS = {
         ("created_by", False),
         ("created_at", False),
         ("updated_at", False),
+        ("component_id", True),
+    ],
+    "assets": [
+        ("id", False),
+        ("parent_id", True),
+        ("asset_type", False),
+        ("code", False),
+        ("name", False),
+        ("is_active", False),
+        ("created_at", False),
+        ("updated_at", False),
+    ],
+    "components": [
+        ("id", False),
+        ("asset_id", True),
+        ("code", False),
+        ("name", False),
+        ("is_active", False),
+        ("created_at", False),
+        ("updated_at", False),
     ],
 }
+# The four tables of a v2 database, before the migrations existed.
+LEGACY_TABLES = ("cycle_phases", "diagnostics", "product_families", "users")
+# Tables created by revisions after the baseline, children before parents.
+NEW_TABLES_CHILD_FIRST = ("components", "assets")
 # name -> (table, columns, referred table, referred columns, ON DELETE, ON UPDATE)
 EXPECTED_FOREIGN_KEYS = {
     "fk_cycle_phases_family": ("cycle_phases", ["family_id"], "product_families", ["id"], "RESTRICT", "CASCADE"),
@@ -71,19 +101,31 @@ EXPECTED_FOREIGN_KEYS = {
         "RESTRICT",
     ),
     "fk_diagnostics_created_by": ("diagnostics", ["created_by"], "users", ["id"], "RESTRICT", "CASCADE"),
+    "fk_diagnostics_component": ("diagnostics", ["component_id"], "components", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_assets_parent": ("assets", ["parent_id"], "assets", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_components_asset": ("components", ["asset_id"], "assets", ["id"], "RESTRICT", "RESTRICT"),
 }
 EXPECTED_UNIQUE_CONSTRAINTS = {
     "uq_users_username": ("users", ["username"]),
     "uq_product_families_name": ("product_families", ["family_name"]),
     "uq_cycle_phases_family_number": ("cycle_phases", ["family_id", "phase_number"]),
     "uq_cycle_phases_id_family": ("cycle_phases", ["id", "family_id"]),
+    "uq_assets_code": ("assets", ["code"]),
+    "uq_components_code": ("components", ["code"]),
 }
 EXPECTED_INDEXES = {
     "idx_diagnostics_context": ("diagnostics", ["family_id", "cycle_phase_id"]),
     "idx_diagnostics_phase_family": ("diagnostics", ["cycle_phase_id", "family_id"]),
     "idx_diagnostics_created_by": ("diagnostics", ["created_by"]),
+    "idx_diagnostics_component": ("diagnostics", ["component_id"]),
+    "idx_assets_parent": ("assets", ["parent_id"]),
+    "idx_components_asset": ("components", ["asset_id"]),
 }
-EXPECTED_CHECKS = {("users", "chk_users_role"), ("diagnostics", "chk_diagnostics_phase_requires_family")}
+EXPECTED_CHECKS = {
+    ("users", "chk_users_role"),
+    ("diagnostics", "chk_diagnostics_phase_requires_family"),
+    ("assets", "chk_assets_type"),
+}
 # MySQL needs no CHECK here: the column is SMALLINT UNSIGNED.
 EXPECTED_SQLITE_ONLY_CHECKS = {("cycle_phases", "chk_cycle_phases_phase_number")}
 
@@ -123,6 +165,24 @@ def _application_tables(engine: Engine) -> list[str]:
     return sorted(table for table in inspect(engine).get_table_names() if table != VERSION_TABLE)
 
 
+def _legacy_rows(engine: Engine) -> dict[str, list[tuple[Any, ...]]]:
+    """Reads every row of the four v2 tables, limited to the v2 columns.
+
+    Later revisions add columns and tables: the data a v2 database had must come out of the
+    upgrade unchanged, whatever was added next to it.
+    """
+    with engine.connect() as connection:
+        return {
+            table: [
+                tuple(row)
+                for row in connection.execute(
+                    text(f"SELECT {', '.join(sorted(LEGACY_V2_COLUMNS[table]))} FROM {table} ORDER BY id")
+                )
+            ]
+            for table in LEGACY_TABLES
+        }
+
+
 def _all_rows(engine: Engine) -> dict[str, list[tuple[Any, ...]]]:
     """Reads every row of every application table, with the columns in table order."""
     with engine.connect() as connection:
@@ -143,8 +203,8 @@ def _is_rejected(connection: Connection, statement: Any, values: dict[str, Any])
 def _build_legacy_database(settings: Settings, engine: Engine) -> None:
     """Turns the database into a v2 one with data, as the old schema.sql and seed files left it.
 
-    The legacy schema file drops and recreates the four tables, so this also works on a
-    database the migrations have already been run on.
+    The legacy schema file drops and recreates the four tables and the newer tables are
+    dropped, so this also works on a database the migrations have already been run on.
     """
     with engine.begin() as connection:
         connection.execute(text(f"DROP TABLE IF EXISTS {VERSION_TABLE}"))
@@ -153,6 +213,11 @@ def _build_legacy_database(settings: Settings, engine: Engine) -> None:
         run_sqlite_scripts(engine, scripts)
     else:
         run_mysql_test_scripts(settings, scripts)
+    # Tables added by later revisions did not exist in v2. Dropped after the legacy script,
+    # which recreates diagnostics without its foreign key to components.
+    with engine.begin() as connection:
+        for table in NEW_TABLES_CHILD_FIRST:
+            connection.execute(text(f"DROP TABLE IF EXISTS {table}"))
 
 
 def _native_schema(engine: Engine) -> dict[str, Any]:
@@ -408,7 +473,7 @@ def test_baseline_revision_reproduces_the_legacy_schema(settings: Settings, empt
 
 
 def test_legacy_database_is_adopted_without_losing_rows(legacy_engine: Engine) -> None:
-    rows_before = _all_rows(legacy_engine)
+    rows_before = _legacy_rows(legacy_engine)
     assert {table: len(rows) for table, rows in rows_before.items()} == {
         "cycle_phases": 12,
         "diagnostics": 36,
@@ -419,7 +484,7 @@ def test_legacy_database_is_adopted_without_losing_rows(legacy_engine: Engine) -
     upgrade_database(legacy_engine)
 
     assert _current_revision(legacy_engine) == _head_revision()
-    assert _all_rows(legacy_engine) == rows_before
+    assert _legacy_rows(legacy_engine) == rows_before
 
 
 def test_adopted_database_has_the_schema_of_a_new_one(settings: Settings, empty_engine: Engine) -> None:
@@ -554,7 +619,7 @@ def test_migrate_script_adopts_a_legacy_database_where_bare_alembic_fails(
     # migrate.py is the documented command for servers and development databases: unlike
     # "alembic upgrade head", it must recognize a database created by the old schema.sql.
     database = sqlite_legacy_engine.url.database
-    rows_before = _all_rows(sqlite_legacy_engine)
+    rows_before = _legacy_rows(sqlite_legacy_engine)
     sqlite_legacy_engine.dispose()
     monkeypatch.setenv("DB_BACKEND", "sqlite")
     monkeypatch.setenv("SQLITE_PATH", database)
@@ -571,7 +636,7 @@ def test_migrate_script_adopts_a_legacy_database_where_bare_alembic_fails(
         get_settings.cache_clear()
 
     assert _current_revision(sqlite_legacy_engine) == _head_revision()
-    assert _all_rows(sqlite_legacy_engine) == rows_before
+    assert _legacy_rows(sqlite_legacy_engine) == rows_before
 
 
 def test_migrate_script_refuses_a_v1_database_with_exit_code_1(

@@ -42,7 +42,25 @@ def test_export_is_excel_friendly() -> None:
     assert content.startswith(b"\xef\xbb\xbf")
     lines = content.decode("utf-8-sig").split("\r\n")
     assert lines[0] == HEADER
-    assert lines[1] == VALID_ROW
+    # The last cell is component_code, empty for a row not linked to a component.
+    assert lines[1] == VALID_ROW + ";"
+
+
+def test_component_code_is_exported_and_read_back() -> None:
+    parsed = parse_diagnostics_csv(export_diagnostics_csv([row(component_code="PINZA-01")]))
+
+    assert parsed.errors == []
+    assert parsed.rows[0].component_code == "PINZA-01"
+
+
+def test_file_without_component_code_column_is_still_accepted() -> None:
+    # Files exported before the column existed (v2) must keep importing.
+    legacy_header = ";".join(column for column in CSV_COLUMNS if column != "component_code")
+
+    parsed = parse_diagnostics_csv(csv_bytes(legacy_header, VALID_ROW))
+
+    assert parsed.errors == []
+    assert parsed.rows[0].component_code is None
 
 
 def test_export_writes_none_as_empty_cells() -> None:

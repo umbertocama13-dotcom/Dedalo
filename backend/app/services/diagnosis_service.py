@@ -15,6 +15,7 @@ from app.config import Settings
 from app.repositories import catalog_repository, diagnostics_repository
 from app.schemas.diagnosis import DiagnosisRequest, DiagnosisResponse, FollowUp, Hypothesis
 from app.services import llm_advisor_service
+from app.services.asset_service import validate_station_machine
 from app.services.ai.base import AIProvider, AIProviderError
 from app.services.catalog_service import validate_family_phase
 from app.services.disambiguation_service import build_choice
@@ -54,15 +55,19 @@ def diagnose(
         or "no_match" when nothing in the knowledge base fits.
 
     Raises:
-        HTTPException: 404 if family or phase do not exist, 400 if the phase does
-            not belong to the family.
+        HTTPException: 404 if family, phase, station or machine do not exist; 400 if the
+            phase does not belong to the family (or is given without it), or the machine
+            does not belong to the station.
     """
     validate_family_phase(connection, request.family_id, request.cycle_phase_id)
+    validate_station_machine(connection, request.station_asset_id, request.machine_asset_id)
 
     excluded = set(request.excluded_diagnostic_ids)
     candidates = [
         MatchCandidate(**row)
-        for row in diagnostics_repository.list_candidates(connection, request.family_id, request.cycle_phase_id)
+        for row in diagnostics_repository.list_candidates(
+            connection, request.family_id, request.cycle_phase_id, request.machine_asset_id
+        )
         if row["diagnostic_id"] not in excluded
     ]
     operator_texts = [message.content for message in request.messages if message.role == "operator"]
@@ -226,6 +231,8 @@ def _context_label(connection: Connection, request: DiagnosisRequest) -> str:
     Returns:
         E.g. "Cella di saldatura robotizzata, fase 1 Ingresso pallet".
     """
+    if request.family_id is None:
+        return "tutte le famiglie (solo diagnosi generiche)"
     family = catalog_repository.get_family(connection, request.family_id)
     if request.cycle_phase_id is None:
         return f"{family['family_name']}, fase non indicata"

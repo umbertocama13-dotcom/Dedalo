@@ -133,3 +133,48 @@ def test_file_too_large_is_rejected(run: Callable[..., Any]) -> None:
         run(b"x" * (import_service.MAX_FILE_BYTES + 1), dry_run=True)
 
     assert error.value.status_code == 400
+
+
+# --- component_code column (point 1.2) --------------------------------------------------
+# Seed: component PINZA-10 (id 1), SENS-IND (id 4).
+
+
+def test_component_code_links_the_row_ignoring_case(db_connection: Connection, run: Callable[..., Any]) -> None:
+    report = run(csv_file(NEW_GENERIC + ";pinza-10"), dry_run=False)
+
+    assert (report.applied, report.to_create) == (True, 1)
+    newest = max(diagnostics_repository.list_diagnostics(db_connection), key=lambda row: row["id"])
+    assert (newest["component_id"], newest["component_code"]) == (1, "PINZA-10")
+
+
+def test_unknown_or_deactivated_component_code_is_a_row_error(db_connection: Connection, run: Callable[..., Any]) -> None:
+    db_connection.execute(text("UPDATE components SET is_active = 0 WHERE id = 4"))
+
+    report = run(csv_file(NEW_GENERIC + ";NON-ESISTE", NEW_IN_PHASE + ";SENS-IND"), dry_run=True)
+
+    assert [(error.line, error.column) for error in report.errors] == [(2, "component_code"), (3, "component_code")]
+    assert "inesistente" in report.errors[0].message
+    assert "disattivato" in report.errors[1].message
+
+
+def test_export_then_import_keeps_the_component_link(db_connection: Connection, run: Callable[..., Any]) -> None:
+    db_connection.execute(text("UPDATE diagnostics SET component_id = 1 WHERE id = 26"))
+
+    report = run(knowledge_base_service.export_csv(db_connection), dry_run=True)
+
+    assert (report.errors, report.to_update, report.to_create) == ([], 0, 0)
+
+
+def test_file_without_the_component_column_keeps_existing_links(db_connection: Connection, run: Callable[..., Any]) -> None:
+    # A v2 file has no component_code: it must not clear links made after it was exported.
+    db_connection.execute(text("UPDATE diagnostics SET component_id = 1 WHERE id = 26"))
+    legacy_columns = [column for column in CSV_COLUMNS if column != "component_code"]
+    row_26 = {**diagnostics_repository.get_diagnostic(db_connection, 26), "affected_component": "Motore nastro"}
+    line_26 = ";".join("" if row_26.get(column) is None else str(row_26[column]) for column in legacy_columns)
+    data = "\r\n".join((";".join(legacy_columns), line_26, NEW_GENERIC)).encode("utf-8")
+
+    report = run(data, dry_run=False)
+
+    assert (report.errors, report.to_update, report.to_create) == ([], 1, 1)
+    updated = diagnostics_repository.get_diagnostic(db_connection, 26)
+    assert (updated["affected_component"], updated["component_id"]) == ("Motore nastro", 1)

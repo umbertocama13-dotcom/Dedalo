@@ -40,7 +40,10 @@ export default function DiagnosticsTable({ diagnostics, onEdit, onDelete }) {
               <td>{diagnostic.id}</td>
               <td>{scopeLabel(diagnostic)}</td>
               <td>{diagnostic.symptom_description}</td>
-              <td>{diagnostic.affected_component}</td>
+              <td>
+                {diagnostic.affected_component}
+                {diagnostic.component_code && <span className="badge">{diagnostic.component_code}</span>}
+              </td>
               <td className="long-text">{diagnostic.probable_cause}</td>
               <td className="long-text">{diagnostic.recommended_solution}</td>
               <td className="actions">

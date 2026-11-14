@@ -13,6 +13,7 @@ from app.repositories import catalog_repository, diagnostics_repository
 from app.schemas.knowledge_base import DiagnosticIn, DiagnosticOut
 from app.services import csv_service
 from app.services.catalog_service import validate_family_phase
+from app.services.component_service import validate_diagnostic_component
 
 
 def list_diagnostics(
@@ -67,9 +68,11 @@ def create_diagnostic(connection: Connection, data: DiagnosticIn, created_by: in
         The stored diagnostic, including generated id, names and timestamps.
 
     Raises:
-        HTTPException: 404 if family or phase do not exist, 400 if the phase is not part of the family.
+        HTTPException: 404 if family, phase or component do not exist, 400 if the phase is
+            not part of the family or the component is deactivated.
     """
     validate_family_phase(connection, data.family_id, data.cycle_phase_id)
+    validate_diagnostic_component(connection, data.component_id)
     new_id = diagnostics_repository.insert_diagnostic(connection, **data.model_dump(), created_by=created_by)
     return get_diagnostic(connection, new_id)
 
@@ -91,6 +94,7 @@ def update_diagnostic(connection: Connection, diagnostic_id: int, data: Diagnost
     """
     get_diagnostic(connection, diagnostic_id)
     validate_family_phase(connection, data.family_id, data.cycle_phase_id)
+    validate_diagnostic_component(connection, data.component_id)
     diagnostics_repository.update_diagnostic(connection, diagnostic_id, **data.model_dump())
     return get_diagnostic(connection, diagnostic_id)
 

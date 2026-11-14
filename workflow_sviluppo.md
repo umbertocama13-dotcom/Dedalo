@@ -13,6 +13,7 @@ Stato al 16/09/2026: **v2 completa** e **app desktop per Windows costruita**. Ba
 - [Fase 1 — Dedalo come prodotto (piano in update.md)](#fase-1--dedalo-come-prodotto)
   - [1.1 Migrazioni dello schema](#11-migrazioni-dello-schema)
   - [Test del frontend](#test-del-frontend)
+  - [1.2 Anagrafica impianti e componenti](#12-anagrafica-impianti-e-componenti)
 - [Parte 0 — App desktop per Windows](#parte-0--app-desktop-per-windows)
 
 - [Parte 1 — v2: ricerca semantica, conversazione, interfaccia esperto, CSV](#parte-1--v2)
@@ -103,6 +104,31 @@ Introdotti prima delle nuove pagine della Fase 1, come deciso nel piano: ogni pu
 - Primi test: il servizio `api.js` (token, query string, errori 0/400/401, report CSV), `LoginForm`, `ChatInput`. I componenti esistenti non ancora coperti si testano quando un punto del piano li modifica.
 
 **Limite noto (preesistente):** `npm audit` segnala due vulnerabilità alte in `vite` 8.3.0 e `source-map-js`, già presenti prima di questo lavoro. Riguardano il server di sviluppo (`npm run dev`), non la build servita agli utenti. Si correggono aggiornando Vite (`npm audit fix`), da fare come modifica a sé.
+
+## 1.2 Anagrafica impianti e componenti
+
+**Problema.** `affected_component` è testo libero: non c'era un identificativo stabile di macchine e componenti, né un modo di restringere la ricerca alla macchina dove l'operatore si trova. Servirà anche per collegare sensori ed eventi (roadmap).
+
+### Scelte
+
+- **Una tabella `assets` per tutta la gerarchia** (`plant` → `line` → `station` → `machine`, collegati da `parent_id`) invece di quattro tabelle. Il tipo è un `VARCHAR` con `CHECK` (niente `ENUM`, che SQLite non ha). Le regole "una stazione sta sotto la linea, una macchina sotto una stazione" sono nel service (`asset_service.PARENT_TYPE`): un `CHECK` non può leggere un'altra riga.
+- **Cicli impossibili per costruzione.** Il piano chiedeva di rifiutare un asset sotto sé stesso o un suo discendente. Poiché il padre è sempre esattamente un livello sopra (stazione → linea, macchina → stazione), un ciclo non si può formare: lo blocca già il controllo del tipo (400). *Scartato* un controllo ricorsivo sugli antenati: codice in più per un caso che non può accadere.
+- **Linea e stabilimento solo all'installazione.** Si creano nel `/setup` (campi facoltativi nell'API per compatibilità, obbligatori nell'interfaccia) oppure, per i database creati prima, con `POST /installation` dalla schermata una tantum. Poi l'API li rifiuta in modifica (409). La correzione da `.env` (`PLANT_*`, `LINE_*`) gira all'avvio del server, aggiorna le righe esistenti mantenendo l'`id` e non crea mai la linea; l'app desktop la ignora (valori forzati vuoti in `desktop/user_config.py`).
+- **Niente `DELETE`**, solo `is_active`. Il codice resta occupato anche da un elemento disattivato (`UNIQUE` sulla colonna, confronto senza maiuscole come per gli username): un codice riusato farebbe sembrare la stessa cosa due oggetti diversi nello storico.
+- **`component_id` facoltativo su `diagnostics`**, accanto ad `affected_component` (testo mostrato all'operatore, invariato). Un componente può essere di una macchina o **generico** (`asset_id` vuoto). Il componente può puntare solo a una macchina (400 altrimenti), perché il filtro lavora per macchina.
+- **Filtro per macchina nella query dei candidati** (`list_candidates`): `c.asset_id IS NULL OR c.asset_id = :machine`. Entrano le diagnosi collegate alla macchina, quelle senza componente e quelle con componente generico; sono escluse quelle di un'altra macchina, anche della stessa stazione. La stazione non filtra da sola (la macchina la implica). Deterministico, testato su MySQL e SQLite. Finché nessuna diagnosi è collegata, il risultato è identico a prima.
+- **Famiglia "all"**: `family_id` assente = solo diagnosi generiche (la query esistente lo fa già, con `family_id = NULL` la seconda condizione non è mai vera). La fase richiede la famiglia, come prima.
+- **Compatibilità API** (invariante 6): `family_id`, `station_asset_id`, `machine_asset_id` facoltativi in `/diagnosis`; i campi di stabilimento/linea facoltativi in `/setup`. Il blocco della chat senza linea è **solo nell'interfaccia**: bloccarla anche nell'API avrebbe rotto i client esistenti, che non conoscono la linea.
+- **CSV**: colonna facoltativa `component_code` (ultima, così i file vecchi restano validi). Un file **senza** la colonna non tocca i collegamenti delle righe che aggiorna: *scartato* trattarlo come "nessun componente", che avrebbe cancellato in silenzio i collegamenti fatti dopo l'export (trovato scrivendo i test).
+- **Seed**: impianto di esempio (stabilimento, linea, 2 stazioni, 4 macchine, 4 componenti) in `seed.sql`, senza collegare diagnosi: `sample_diagnostics.csv` (dati di esempio del desktop) deve restare uguale alle diagnosi del seed.
+- **Frontend**: pagina *Impianti* (albero + form), selettore stazione → macchina in chat, schermata una tantum di stabilimento e linea (in chat per l'esperto, messaggio per l'operatore), *Crea qui* nel form della diagnosi. I form di stazione/macchina/componente dentro il form della diagnosi non possono essere `<form>` (in HTML i form non si annidano): con `embedded` diventano un blocco normale e il pulsante controlla da sé i campi obbligatori.
+
+### Limiti
+
+- Il blocco della chat senza linea vale nell'interfaccia, non nell'API (vedi sopra).
+- La correzione da `.env` su un database **senza** linea non fa nulla (solo un warning nel log): la linea nasce sempre dal setup.
+- Disattivare una stazione non disattiva le sue macchine: semplicemente non si possono più scegliere in chat (la stazione non compare). Non si possono creare macchine sotto una stazione disattivata.
+- Nessun test end-to-end nel browser: i flussi sono coperti da test dei componenti (Vitest) e delle API (pytest).
 
 ---
 

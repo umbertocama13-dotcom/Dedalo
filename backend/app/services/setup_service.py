@@ -12,7 +12,7 @@ from sqlalchemy import Connection
 
 from app.repositories import users_repository
 from app.schemas.users import SetupIn, SetupResult, UserIn
-from app.services import import_service, user_service
+from app.services import import_service, installation_service, user_service
 
 
 def needs_setup(connection: Connection) -> bool:
@@ -28,7 +28,7 @@ def needs_setup(connection: Connection) -> bool:
 
 
 def create_first_expert(connection: Connection, data: SetupIn, sample_csv: Path | None) -> SetupResult:
-    """Creates the first expert and optionally loads the sample diagnostics.
+    """Creates the first expert, plant and line if given, and optionally the sample diagnostics.
 
     Known limit: two setup requests sent at the very same moment could both create an
     expert. On a single-PC install only one person is looking at the setup screen.
@@ -42,8 +42,9 @@ def create_first_expert(connection: Connection, data: SetupIn, sample_csv: Path 
         The new expert and how many sample diagnostics were loaded.
 
     Raises:
-        HTTPException: 409 if a user already exists; 400 if the sample diagnostics
-            were requested but are not available, or the password is too long.
+        HTTPException: 409 if a user already exists (or plant/line are already set);
+            400 if the sample diagnostics were requested but are not available, the
+            password is too long, or plant and line share a code.
     """
     if not needs_setup(connection):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Setup already completed")
@@ -54,6 +55,9 @@ def create_first_expert(connection: Connection, data: SetupIn, sample_csv: Path 
         )
 
     expert = user_service.create_user(connection, UserIn(username=data.username, password=data.password, role="expert"))
+    installation = data.installation()
+    if installation is not None:
+        installation_service.set_installation(connection, installation)
 
     loaded = 0
     if data.load_sample_diagnostics:
@@ -62,4 +66,6 @@ def create_first_expert(connection: Connection, data: SetupIn, sample_csv: Path 
             connection, sample_csv.read_bytes(), created_by=expert.id, dry_run=False
         )
         loaded = report.to_create
-    return SetupResult(user=expert, sample_diagnostics_loaded=loaded)
+    return SetupResult(
+        user=expert, sample_diagnostics_loaded=loaded, installation=installation_service.get_installation(connection)
+    )

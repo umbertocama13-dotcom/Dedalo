@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import HTTPException, status
 from sqlalchemy import Connection
 
-from app.repositories import catalog_repository, diagnostics_repository
+from app.repositories import catalog_repository, components_repository, diagnostics_repository
 from app.schemas.knowledge_base import ImportReport, ImportRowError
 from app.services.csv_service import CsvRow, parse_diagnostics_csv
 
@@ -23,6 +23,7 @@ _EDITABLE_FIELDS = (
     "recommended_solution",
     "family_id",
     "cycle_phase_id",
+    "component_id",
 )
 
 
@@ -53,12 +54,14 @@ def import_diagnostics_csv(connection: Connection, data: bytes, created_by: int,
     families = {row["family_name"].casefold(): row for row in catalog_repository.list_families(connection)}
     phases = {(row["family_id"], row["phase_number"]): row for row in catalog_repository.list_all_phases(connection)}
     existing = {row["id"]: row for row in diagnostics_repository.list_diagnostics(connection)}
+    # Codes compare ignoring case, as the database does; inactive components cannot be linked.
+    components = {row["code"].casefold(): row for row in components_repository.list_components(connection)}
 
     to_create: list[dict[str, Any]] = []
     to_update: list[tuple[int, dict[str, Any]]] = []
     unchanged = 0
     for row in parsed.rows:
-        fields, row_errors = _resolve(row, families, phases, existing)
+        fields, row_errors = _resolve(row, families, phases, existing, components, parsed.has_component_column)
         errors.extend(row_errors)
         if fields is None:
             continue
@@ -91,6 +94,8 @@ def _resolve(
     families: dict[str, dict[str, Any]],
     phases: dict[tuple[int, int], dict[str, Any]],
     existing: dict[int, dict[str, Any]],
+    components: dict[str, dict[str, Any]],
+    has_component_column: bool,
 ) -> tuple[dict[str, Any] | None, list[ImportRowError]]:
     """Turns a parsed row into database fields, checking names and ids.
 
@@ -99,6 +104,9 @@ def _resolve(
         families: Families by casefolded name (names are unique case-insensitively in MySQL).
         phases: Phases by (family id, phase number).
         existing: Current diagnostics by id.
+        components: Registered components by casefolded code.
+        has_component_column: False for a file without component_code (written before
+            it existed): an updated row then keeps its current component link.
 
     Returns:
         The fields to write (None if the row has errors) and the errors of the row.
@@ -132,6 +140,29 @@ def _resolve(
                 else:
                     cycle_phase_id = phase["id"]
 
+    component_id = None
+    if row.component_code is not None:
+        component = components.get(row.component_code.casefold())
+        if component is None:
+            errors.append(
+                ImportRowError(
+                    line=row.line,
+                    column="component_code",
+                    message=f"componente «{row.component_code}» inesistente: controlla il codice nella pagina Impianti "
+                    "oppure lascia la cella vuota.",
+                )
+            )
+        elif not component["is_active"]:
+            errors.append(
+                ImportRowError(
+                    line=row.line,
+                    column="component_code",
+                    message=f"il componente «{row.component_code}» è disattivato: non si possono collegarvi diagnosi.",
+                )
+            )
+        else:
+            component_id = component["id"]
+
     if row.id is not None and row.id not in existing:
         errors.append(
             ImportRowError(
@@ -143,6 +174,9 @@ def _resolve(
 
     if errors:
         return None, errors
+    if not has_component_column and row.id is not None:
+        # The file says nothing about components: keep the link instead of clearing it.
+        component_id = existing[row.id]["component_id"]
     values = {
         "symptom_description": row.symptom_description,
         "affected_component": row.affected_component,
@@ -150,5 +184,6 @@ def _resolve(
         "recommended_solution": row.recommended_solution,
         "family_id": family_id,
         "cycle_phase_id": cycle_phase_id,
+        "component_id": component_id,
     }
     return {name: values[name] for name in _EDITABLE_FIELDS}, []

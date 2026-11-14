@@ -23,8 +23,13 @@ class DiagnosisRequest(BaseModel):
     the hypotheses the operator already excluded at every turn.
     """
 
-    family_id: int = Field(gt=0)
+    # None = "all": only the generic diagnostics (valid for every family) are searched.
+    family_id: int | None = Field(default=None, gt=0)
     cycle_phase_id: int | None = Field(default=None, gt=0)
+    # Optional in the API (older clients keep working, without the machine filter);
+    # the interface always sends both.
+    station_asset_id: int | None = Field(default=None, gt=0)
+    machine_asset_id: int | None = Field(default=None, gt=0)
     messages: list[ChatMessage] = Field(min_length=1, max_length=MAX_MESSAGES)
     excluded_diagnostic_ids: list[int] = Field(default_factory=list, max_length=MAX_EXCLUDED_IDS)
 

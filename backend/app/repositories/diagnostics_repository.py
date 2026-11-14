@@ -15,28 +15,39 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
-# Family and phase names are joined in, so callers can show and export them without extra queries.
+# Family, phase and component names are joined in, so callers can show and export them
+# without extra queries.
 _SELECT_DIAGNOSTICS = (
     "SELECT d.id, d.symptom_description, d.affected_component, d.probable_cause, d.recommended_solution, "
     "       d.family_id, f.family_name, d.cycle_phase_id, p.phase_number, p.phase_name, "
+    "       d.component_id, c.code AS component_code, c.name AS component_name, "
     "       d.created_by, d.created_at, d.updated_at "
     "FROM diagnostics d "
     "LEFT JOIN product_families f ON f.id = d.family_id "
     "LEFT JOIN cycle_phases p ON p.id = d.cycle_phase_id "
+    "LEFT JOIN components c ON c.id = d.component_id "
 )
 
 
-def list_candidates(connection: Connection, family_id: int, cycle_phase_id: int | None) -> list[dict[str, Any]]:
+def list_candidates(
+    connection: Connection, family_id: int | None, cycle_phase_id: int | None, machine_asset_id: int | None = None
+) -> list[dict[str, Any]]:
     """Loads the diagnostics that apply to the operator's context.
 
-    A row applies when its family is NULL (generic) or the selected one. When a phase
-    is selected, rows scoped to other phases are excluded; without a phase, every row
-    of the family applies, since the operator does not know where the fault is.
+    A row applies when its family is NULL (generic) or the selected one; with no family
+    selected ("all") only the generic rows apply. When a phase is selected, rows scoped to
+    other phases are excluded; without a phase, every row of the family applies, since the
+    operator does not know where the fault is.
+
+    With a machine selected, rows linked (through their component) to a different machine
+    are excluded. Rows without a component, or with a generic component (no machine),
+    apply to every machine.
 
     Args:
         connection: Open database connection.
-        family_id: Product family selected by the operator.
+        family_id: Product family selected by the operator, or None for "all".
         cycle_phase_id: Cycle phase selected by the operator, or None if unknown.
+        machine_asset_id: Machine selected by the operator, or None for no machine filter.
 
     Returns:
         One dict per diagnostic, with keys matching ``MatchCandidate``.
@@ -48,11 +59,14 @@ def list_candidates(connection: Connection, family_id: int, cycle_phase_id: int 
             "       p.phase_number, p.phase_name "
             "FROM diagnostics d "
             "LEFT JOIN cycle_phases p ON p.id = d.cycle_phase_id "
+            "LEFT JOIN components c ON c.id = d.component_id "
             "WHERE (d.family_id IS NULL OR d.family_id = :family_id) "
             "  AND (:cycle_phase_id IS NULL OR d.cycle_phase_id IS NULL OR d.cycle_phase_id = :cycle_phase_id) "
+            # c.asset_id IS NULL covers both "no component" (no joined row) and "generic component".
+            "  AND (:machine_asset_id IS NULL OR c.asset_id IS NULL OR c.asset_id = :machine_asset_id) "
             "ORDER BY d.id"
         ),
-        {"family_id": family_id, "cycle_phase_id": cycle_phase_id},
+        {"family_id": family_id, "cycle_phase_id": cycle_phase_id, "machine_asset_id": machine_asset_id},
     ).mappings().all()
     return [dict(row) for row in rows]
 
@@ -133,6 +147,7 @@ def insert_diagnostic(
     family_id: int | None,
     cycle_phase_id: int | None,
     created_by: int,
+    component_id: int | None = None,
 ) -> int:
     """Inserts a diagnostic.
 
@@ -145,6 +160,7 @@ def insert_diagnostic(
         family_id: Family the row applies to, or None for every family.
         cycle_phase_id: Phase the row applies to, or None for the whole family.
         created_by: Id of the expert creating the row.
+        component_id: Registered component the row is linked to, or None.
 
     Returns:
         The id of the new diagnostic.
@@ -153,9 +169,9 @@ def insert_diagnostic(
         text(
             "INSERT INTO diagnostics "
             "(symptom_description, affected_component, probable_cause, recommended_solution, "
-            " family_id, cycle_phase_id, created_by) "
+            " family_id, cycle_phase_id, component_id, created_by) "
             "VALUES (:symptom_description, :affected_component, :probable_cause, :recommended_solution, "
-            "        :family_id, :cycle_phase_id, :created_by)"
+            "        :family_id, :cycle_phase_id, :component_id, :created_by)"
         ),
         {
             "symptom_description": symptom_description,
@@ -164,6 +180,7 @@ def insert_diagnostic(
             "recommended_solution": recommended_solution,
             "family_id": family_id,
             "cycle_phase_id": cycle_phase_id,
+            "component_id": component_id,
             "created_by": created_by,
         },
     )
@@ -179,6 +196,7 @@ def update_diagnostic(
     recommended_solution: str,
     family_id: int | None,
     cycle_phase_id: int | None,
+    component_id: int | None = None,
 ) -> bool:
     """Replaces the editable fields of a diagnostic.
 
@@ -191,6 +209,7 @@ def update_diagnostic(
         recommended_solution: New procedure.
         family_id: New family, or None for every family.
         cycle_phase_id: New phase, or None for the whole family.
+        component_id: New registered component, or None.
 
     Returns:
         True if the diagnostic exists, False otherwise.
@@ -200,8 +219,9 @@ def update_diagnostic(
             "UPDATE diagnostics SET symptom_description = :symptom_description, "
             "affected_component = :affected_component, probable_cause = :probable_cause, "
             "recommended_solution = :recommended_solution, family_id = :family_id, "
+            "cycle_phase_id = :cycle_phase_id, component_id = :component_id, "
             # Set explicitly: SQLite has no ON UPDATE CURRENT_TIMESTAMP.
-            "cycle_phase_id = :cycle_phase_id, updated_at = CURRENT_TIMESTAMP WHERE id = :diagnostic_id"
+            "updated_at = CURRENT_TIMESTAMP WHERE id = :diagnostic_id"
         ),
         {
             "diagnostic_id": diagnostic_id,
@@ -211,6 +231,7 @@ def update_diagnostic(
             "recommended_solution": recommended_solution,
             "family_id": family_id,
             "cycle_phase_id": cycle_phase_id,
+            "component_id": component_id,
         },
     )
     return result.rowcount > 0

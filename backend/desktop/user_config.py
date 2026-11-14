@@ -72,4 +72,9 @@ def load_settings(paths: DesktopPaths, port: int = 0) -> Settings:
         app_reload=False,
         # Frontend and API share the same address: no cross-origin requests to allow.
         cors_origins="",
+        # The .env correction of plant and line is a server-only tool: ignored on the desktop.
+        plant_code="",
+        plant_name="",
+        line_code="",
+        line_name="",
     )

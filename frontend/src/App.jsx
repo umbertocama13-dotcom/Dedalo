@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
+import AssetsPage from "./pages/AssetsPage.jsx";
 import ChatPage from "./pages/ChatPage.jsx";
 import KnowledgeBasePage from "./pages/KnowledgeBasePage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
@@ -76,6 +77,7 @@ export default function App() {
       />
       <Route path="/knowledge-base" element={expertOnly(<KnowledgeBasePage user={user} onLogout={handleLogout} />)} />
       <Route path="/users" element={expertOnly(<UsersPage user={user} onLogout={handleLogout} />)} />
+      <Route path="/assets" element={expertOnly(<AssetsPage user={user} onLogout={handleLogout} />)} />
       <Route path="*" element={<Navigate to={user ? "/chat" : "/login"} replace />} />
     </Routes>
   );

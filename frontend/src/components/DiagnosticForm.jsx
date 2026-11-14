@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import ComponentPicker from "./ComponentPicker.jsx";
 import ContextSelector from "./ContextSelector.jsx";
 
 // Same limits as the backend (DiagnosticIn).
@@ -24,13 +25,29 @@ function scopeHint(familyId, phaseId) {
  *   initial: object,
  *   families: Array<object>,
  *   phasesByFamily: Record<number, Array<object>>,
+ *   assets: Array<object>,
+ *   components: Array<object>,
+ *   onCreateAsset: (asset: object) => Promise<object>,
+ *   onCreateComponent: (component: object) => Promise<object>,
  *   saving: boolean,
  *   error: string | null,
  *   onSubmit: (diagnostic: object) => void,
  *   onCancel: () => void,
  * }} props
  */
-export default function DiagnosticForm({ initial, families, phasesByFamily, saving, error, onSubmit, onCancel }) {
+export default function DiagnosticForm({
+  initial,
+  families,
+  phasesByFamily,
+  assets,
+  components,
+  onCreateAsset,
+  onCreateComponent,
+  saving,
+  error,
+  onSubmit,
+  onCancel,
+}) {
   const [values, setValues] = useState({
     symptom_description: initial.symptom_description ?? "",
     affected_component: initial.affected_component ?? "",
@@ -38,6 +55,7 @@ export default function DiagnosticForm({ initial, families, phasesByFamily, savi
     recommended_solution: initial.recommended_solution ?? "",
     family_id: initial.family_id ?? null,
     cycle_phase_id: initial.cycle_phase_id ?? null,
+    component_id: initial.component_id ?? null,
   });
 
   function setField(field, value) {
@@ -64,7 +82,7 @@ export default function DiagnosticForm({ initial, families, phasesByFamily, savi
         />
       </label>
       <label>
-        Componente
+        Componente (testo mostrato all'operatore)
         <input
           required
           maxLength={MAX_COMPONENT_LENGTH}
@@ -72,6 +90,14 @@ export default function DiagnosticForm({ initial, families, phasesByFamily, savi
           onChange={(event) => setField("affected_component", event.target.value)}
         />
       </label>
+      <ComponentPicker
+        assets={assets}
+        components={components}
+        componentId={values.component_id}
+        onChange={(id) => setField("component_id", id)}
+        onCreateAsset={onCreateAsset}
+        onCreateComponent={onCreateComponent}
+      />
       <label>
         Causa probabile
         <textarea

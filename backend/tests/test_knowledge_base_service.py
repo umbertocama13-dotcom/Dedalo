@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import Connection
+from sqlalchemy import Connection, text
 
 from app.schemas.knowledge_base import DiagnosticIn
 from app.services import knowledge_base_service as kb
@@ -143,3 +143,21 @@ def test_template_uses_a_real_family_and_phase(db_connection: Connection) -> Non
     # Families are listed by name, so the first one is "Cella di assemblaggio robotizzata".
     assert lines[2].startswith(";Cella di assemblaggio robotizzata;;;Esempio")
     assert lines[3].startswith(";Cella di assemblaggio robotizzata;1;Carico pezzo;Esempio")
+
+
+# --- Link to a registered component (point 1.2) -----------------------------------------
+# Seed: component 1 PINZA-10 (machine ROB-10), component 4 SENS-IND (generic).
+
+
+def test_diagnostic_can_be_linked_to_a_component(db_connection: Connection) -> None:
+    created = kb.create_diagnostic(db_connection, data(component_id=1), created_by=EXPERT_ID)
+
+    assert (created.component_id, created.component_code, created.component_name) == (1, "PINZA-10", "Pinza pneumatica robot ST10")
+    updated = kb.update_diagnostic(db_connection, created.id, data(component_id=None))
+    assert (updated.component_id, updated.component_code) == (None, None)
+
+
+def test_link_to_an_unknown_or_deactivated_component_is_refused(db_connection: Connection) -> None:
+    assert_http_error(lambda: kb.create_diagnostic(db_connection, data(component_id=999), created_by=EXPERT_ID), 404)
+    db_connection.execute(text("UPDATE components SET is_active = 0 WHERE id = 4"))
+    assert_http_error(lambda: kb.create_diagnostic(db_connection, data(component_id=4), created_by=EXPERT_ID), 400)

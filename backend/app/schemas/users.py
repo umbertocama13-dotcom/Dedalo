@@ -1,7 +1,8 @@
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
+from app.schemas.assets import MAX_CODE_LENGTH, MAX_NAME_LENGTH, InstallationIn, InstallationOut
 from app.schemas.auth import UserOut
 
 # Letters, digits, dot, dash and underscore: no spaces, so a username is never ambiguous to type.
@@ -19,11 +20,36 @@ class UserIn(BaseModel):
 
 
 class SetupIn(BaseModel):
-    """First-start setup: the first expert and whether to load the sample diagnostics."""
+    """First-start setup: the first expert, plant and line, and whether to load the sample diagnostics.
+
+    Plant and line are optional for API compatibility (an older client sends only the
+    expert): without them the installation is not configured and the chat stays blocked
+    until an expert sets them. When given, all four fields are required.
+    """
 
     username: str = Field(min_length=3, max_length=50, pattern=USERNAME_PATTERN)
     password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
     load_sample_diagnostics: bool = True
+    plant_code: str | None = Field(default=None, min_length=1, max_length=MAX_CODE_LENGTH)
+    plant_name: str | None = Field(default=None, min_length=1, max_length=MAX_NAME_LENGTH)
+    line_code: str | None = Field(default=None, min_length=1, max_length=MAX_CODE_LENGTH)
+    line_name: str | None = Field(default=None, min_length=1, max_length=MAX_NAME_LENGTH)
+
+    @model_validator(mode="after")
+    def _installation_all_or_nothing(self) -> Self:
+        """Rejects a partial plant/line: either all four fields or none."""
+        values = (self.plant_code, self.plant_name, self.line_code, self.line_name)
+        if any(value is not None for value in values) and any(value is None for value in values):
+            raise ValueError("plant_code, plant_name, line_code and line_name must be given together")
+        return self
+
+    def installation(self) -> InstallationIn | None:
+        """Returns plant and line as an InstallationIn, or None if they were not given."""
+        if self.line_code is None:
+            return None
+        return InstallationIn(
+            plant_code=self.plant_code, plant_name=self.plant_name, line_code=self.line_code, line_name=self.line_name
+        )
 
 
 class SetupStatus(BaseModel):
@@ -37,3 +63,4 @@ class SetupResult(BaseModel):
 
     user: UserOut
     sample_diagnostics_loaded: int
+    installation: InstallationOut

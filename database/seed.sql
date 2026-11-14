@@ -178,3 +178,22 @@ INSERT INTO diagnostics (id, symptom_description, affected_component, probable_c
      'Tensione o velocità del filo non corrette per il programma in uso, oppure ugello sporco.',
      'Verificare il programma di saldatura selezionato, pulire l''ugello e applicare il liquido antispruzzo.',
      3, NULL, 1);
+
+-- Plant registry of the demo installation: plant > line > stations > machines, plus components.
+-- No diagnostic is linked to a component here, so sample_diagnostics.csv (the desktop's
+-- sample data, which must equal the diagnostics above) stays valid without component codes.
+INSERT INTO assets (id, parent_id, asset_type, code, name) VALUES
+    (1, NULL, 'plant',   'STAB-01', 'Stabilimento di esempio'),
+    (2, 1,    'line',    'L1',      'Linea 1'),
+    (3, 2,    'station', 'ST10',    'Stazione 10 - Assemblaggio robotizzato'),
+    (4, 2,    'station', 'ST20',    'Stazione 20 - Saldatura'),
+    (5, 3,    'machine', 'ROB-10',  'Robot antropomorfo ST10'),
+    (6, 3,    'machine', 'AVV-10',  'Avvitatore elettrico ST10'),
+    (7, 4,    'machine', 'ROB-20',  'Robot di saldatura ST20'),
+    (8, 4,    'machine', 'NAS-20',  'Nastro trasportatore pallet ST20');
+
+INSERT INTO components (id, asset_id, code, name) VALUES
+    (1, 5,    'PINZA-10',      'Pinza pneumatica robot ST10'),
+    (2, 7,    'TRAINAFILO-20', 'Trainafilo robot ST20'),
+    (3, 8,    'SENS-PAL-20',   'Sensore presenza pallet ST20'),
+    (4, NULL, 'SENS-IND',      'Sensore induttivo (componente generico)');

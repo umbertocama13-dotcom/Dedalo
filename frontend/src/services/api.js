@@ -110,12 +110,53 @@ export function getSetupStatus() {
   return request("/setup/status");
 }
 
-/** Creates the first expert; the backend refuses it (409) once any user exists. */
-export function runSetup({ username, password, loadSampleDiagnostics }) {
+/**
+ * Creates the first expert, with plant and line of the installation;
+ * the backend refuses it (409) once any user exists.
+ */
+export function runSetup({ username, password, loadSampleDiagnostics, installation }) {
   return request("/setup", {
     method: "POST",
-    json: { username, password, load_sample_diagnostics: loadSampleDiagnostics },
+    json: { username, password, load_sample_diagnostics: loadSampleDiagnostics, ...installation },
   });
+}
+
+/** Plant and line of the installation: { configured, plant, line }. */
+export function getInstallation() {
+  return request("/installation");
+}
+
+/** Sets plant and line once (expert): { plant_code, plant_name, line_code, line_name }. */
+export function setInstallation(installation) {
+  return request("/installation", { method: "POST", json: installation });
+}
+
+/** Every asset of the hierarchy (plant, line, stations, machines), inactive ones included. */
+export function listAssets() {
+  return request("/assets");
+}
+
+/** Creates a station (parent: the line) or a machine (parent: a station). */
+export function createAsset(asset) {
+  return request("/assets", { method: "POST", json: asset });
+}
+
+/** Replaces parent, code, name and is_active of a station or machine. */
+export function updateAsset(id, asset) {
+  return request(`/assets/${id}`, { method: "PUT", json: asset });
+}
+
+export function listComponents() {
+  return request("/components");
+}
+
+/** Creates a component of a machine (asset_id) or a generic one (asset_id null). */
+export function createComponent(component) {
+  return request("/components", { method: "POST", json: component });
+}
+
+export function updateComponent(id, component) {
+  return request(`/components/${id}`, { method: "PUT", json: component });
 }
 
 export function listUsers() {
@@ -138,12 +179,15 @@ export function getPhases(familyId) {
  * One turn of the diagnosis conversation. The backend keeps no state: the whole
  * history and the hypotheses excluded by the operator are sent every time.
  */
-export function diagnose({ familyId, cyclePhaseId, messages, excludedIds }) {
+export function diagnose({ familyId, cyclePhaseId, stationId, machineId, messages, excludedIds }) {
   return request("/diagnosis", {
     method: "POST",
     json: {
+      // null = "all families": only the generic diagnostics are searched.
       family_id: familyId,
       cycle_phase_id: cyclePhaseId,
+      station_asset_id: stationId,
+      machine_asset_id: machineId,
       messages,
       excluded_diagnostic_ids: excludedIds,
     },

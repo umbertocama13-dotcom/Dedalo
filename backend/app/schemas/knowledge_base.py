@@ -25,6 +25,8 @@ class DiagnosticIn(BaseModel):
     recommended_solution: str = Field(min_length=1, max_length=MAX_TEXT_LENGTH)
     family_id: int | None = Field(default=None, gt=0)
     cycle_phase_id: int | None = Field(default=None, gt=0)
+    # Optional link to a registered component; affected_component stays the text shown.
+    component_id: int | None = Field(default=None, gt=0)
 
     @model_validator(mode="after")
     def _phase_requires_family(self) -> Self:
@@ -47,6 +49,9 @@ class DiagnosticOut(BaseModel):
     cycle_phase_id: int | None
     phase_number: int | None
     phase_name: str | None
+    component_id: int | None = None
+    component_code: str | None = None
+    component_name: str | None = None
     created_by: int
     created_at: datetime
     updated_at: datetime

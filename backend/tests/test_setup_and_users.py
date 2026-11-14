@@ -23,9 +23,13 @@ NEW_EXPERT = {"username": "mario.rossi", "password": "password-sicura", "load_sa
 
 @pytest.fixture
 def empty_installation(db_connection: Connection) -> Connection:
-    """The test database as a fresh desktop install: catalog only, no users, no diagnostics."""
+    """The test database as a fresh desktop install: catalog only, no users, diagnostics or assets."""
     db_connection.execute(text("DELETE FROM diagnostics"))
     db_connection.execute(text("DELETE FROM users"))
+    # A fresh install has no plant registry either: plant and line come from the setup.
+    db_connection.execute(text("DELETE FROM components"))
+    db_connection.execute(text("UPDATE assets SET parent_id = NULL"))
+    db_connection.execute(text("DELETE FROM assets"))
     return db_connection
 
 

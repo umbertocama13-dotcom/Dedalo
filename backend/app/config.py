@@ -61,6 +61,14 @@ class Settings(BaseSettings):
     # CSV loaded by the first-start setup when the expert asks for sample data; empty = not available.
     sample_diagnostics_csv: str = ""
 
+    # Developer-only correction of the plant and line set at installation (server only).
+    # Empty = no change. When set and different from the database, the existing rows are
+    # updated at startup, keeping their id (see installation_service.sync_from_settings).
+    plant_code: str = ""
+    plant_name: str = ""
+    line_code: str = ""
+    line_name: str = ""
+
     cors_origins: str = "http://localhost:5173"
     log_level: str = "INFO"
 

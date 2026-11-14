@@ -25,9 +25,12 @@ CSV_COLUMNS = (
     "affected_component",
     "probable_cause",
     "recommended_solution",
+    "component_code",
 )
 # phase_name is exported for readability only: on import the phase is identified by its number.
-REQUIRED_COLUMNS = tuple(column for column in CSV_COLUMNS if column != "phase_name")
+# component_code is optional, so files written before it existed are still accepted.
+OPTIONAL_COLUMNS = ("phase_name", "component_code")
+REQUIRED_COLUMNS = tuple(column for column in CSV_COLUMNS if column not in OPTIONAL_COLUMNS)
 TEXT_LIMITS = {
     "symptom_description": MAX_SYMPTOM_LENGTH,
     "affected_component": MAX_COMPONENT_LENGTH,
@@ -54,6 +57,7 @@ class CsvRow:
     affected_component: str
     probable_cause: str
     recommended_solution: str
+    component_code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -71,6 +75,8 @@ class ParsedCsv:
 
     rows: list[CsvRow] = field(default_factory=list)
     errors: list[CsvError] = field(default_factory=list)
+    # False for files written before the column existed: the import then keeps the links.
+    has_component_column: bool = False
 
 
 def export_diagnostics_csv(rows: Iterable[Mapping[str, Any]]) -> bytes:
@@ -122,7 +128,9 @@ def parse_diagnostics_csv(data: bytes, max_rows: int = MAX_ROWS) -> ParsedCsv:
         return ParsedCsv(errors=[CsvError(line=1, column=None, message=message)])
 
     positions = {column: header.index(column) for column in REQUIRED_COLUMNS}
-    parsed = ParsedCsv()
+    if "component_code" in header:
+        positions["component_code"] = header.index("component_code")
+    parsed = ParsedCsv(has_component_column="component_code" in header)
     first_line_of_ids: dict[int, int] = {}
     data_rows = 0
     # reader.line_num counts physical lines, so a cell spanning several lines is still
@@ -160,6 +168,7 @@ def parse_diagnostics_csv(data: bytes, max_rows: int = MAX_ROWS) -> ParsedCsv:
                 affected_component=cells["affected_component"],
                 probable_cause=cells["probable_cause"],
                 recommended_solution=cells["recommended_solution"],
+                component_code=cells.get("component_code") or None,
             )
         )
 

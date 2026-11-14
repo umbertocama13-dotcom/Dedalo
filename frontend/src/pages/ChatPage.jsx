@@ -3,15 +3,30 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import ChatInput from "../components/ChatInput.jsx";
 import ChatMessageList from "../components/ChatMessageList.jsx";
 import ContextSelector from "../components/ContextSelector.jsx";
+import InstallationForm from "../components/InstallationForm.jsx";
+import StationMachineSelector from "../components/StationMachineSelector.jsx";
 import TopBar from "../components/TopBar.jsx";
-import { ApiError, diagnose, getFamilies, getPhases } from "../services/api.js";
+import {
+  ApiError,
+  diagnose,
+  getFamilies,
+  getInstallation,
+  getPhases,
+  listAssets,
+  setInstallation,
+} from "../services/api.js";
+import { assetsOfType, childrenOf } from "../utils/assetTree.js";
 
 // Same limit as the backend (DiagnosisRequest.messages).
 const MAX_MESSAGES = 20;
 
 /**
- * Diagnosis conversation: choose the family (and the phase if known), describe the symptom,
+ * Diagnosis conversation: choose station and machine (required), the family ("all" by
+ * default: only the generic diagnostics) and the phase if known, describe the symptom,
  * read the hypotheses and answer the follow-up questions.
+ *
+ * The chat stays blocked until plant and line of the installation are set: an expert sets
+ * them here, an operator is told to ask one.
  *
  * The backend keeps no conversation state, so this page owns it: the messages sent to the
  * API and the hypotheses excluded by the operator's choices.
@@ -23,6 +38,13 @@ export default function ChatPage({ user, onLogout }) {
   const [phases, setPhases] = useState([]);
   const [familyId, setFamilyId] = useState(null);
   const [phaseId, setPhaseId] = useState(null);
+  // null while loading; then { configured, plant, line }.
+  const [installation, setInstallationState] = useState(null);
+  const [installationError, setInstallationError] = useState(null);
+  const [savingInstallation, setSavingInstallation] = useState(false);
+  const [assets, setAssets] = useState([]);
+  const [stationId, setStationId] = useState(null);
+  const [machineId, setMachineId] = useState(null);
   // Displayed messages (operator bubbles, answers, errors).
   const [messages, setMessages] = useState([]);
   // Messages sent to the API: operator texts and model questions only.
@@ -57,7 +79,25 @@ export default function ChatPage({ user, onLogout }) {
 
   useEffect(() => {
     getFamilies().then(setFamilies).catch(handleApiError);
+    getInstallation().then(setInstallationState).catch(handleApiError);
+    listAssets().then(setAssets).catch(handleApiError);
   }, [handleApiError]);
+
+  async function handleInstallation(values) {
+    setSavingInstallation(true);
+    setInstallationError(null);
+    try {
+      setInstallationState(await setInstallation(values));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        onLogout();
+        return;
+      }
+      setInstallationError(error.message);
+    } finally {
+      setSavingInstallation(false);
+    }
+  }
 
   useEffect(() => {
     if (familyId === null) {
@@ -90,10 +130,24 @@ export default function ChatPage({ user, onLogout }) {
     resetConversation();
   }
 
+  function handleStationChange(id) {
+    setStationId(id);
+    setMachineId(null);
+    resetConversation();
+  }
+
+  function handleMachineChange(id) {
+    setMachineId(id);
+    resetConversation();
+  }
+
   function contextLabel() {
+    const machine = assets.find((item) => item.id === machineId);
     const family = families.find((item) => item.id === familyId);
     const phase = phases.find((item) => item.id === phaseId);
-    return `${family.family_name} · ${phase ? `fase ${phase.phase_number} ${phase.phase_name}` : "fase non indicata"}`;
+    const familyText = family ? family.family_name : "tutte le famiglie (diagnosi generiche)";
+    const phaseText = phase ? `fase ${phase.phase_number} ${phase.phase_name}` : "fase non indicata";
+    return `${machine.code} ${machine.name} · ${familyText} · ${phaseText}`;
   }
 
   async function runTurn(nextHistory, nextExcludedIds) {
@@ -102,6 +156,8 @@ export default function ChatPage({ user, onLogout }) {
       const response = await diagnose({
         familyId,
         cyclePhaseId: phaseId,
+        stationId,
+        machineId,
         messages: nextHistory,
         excludedIds: nextExcludedIds,
       });
@@ -131,11 +187,13 @@ export default function ChatPage({ user, onLogout }) {
     runTurn(history, nextExcludedIds);
   }
 
-  const contextReady = familyId !== null;
+  const stations = assetsOfType(assets, "station", { activeOnly: true });
+  const machines = stationId === null ? [] : childrenOf(assets, stationId, { activeOnly: true });
+  const contextReady = installation?.configured === true && stationId !== null && machineId !== null;
   const conversationFull = history.length >= MAX_MESSAGES;
   let placeholder = "Descrivi il sintomo osservato...";
   if (!contextReady) {
-    placeholder = "Seleziona prima la famiglia di prodotto";
+    placeholder = "Seleziona prima stazione e macchina";
   } else if (conversationFull) {
     placeholder = "Conversazione troppo lunga: avviane una nuova";
   } else if (history.length > 0) {
@@ -146,14 +204,43 @@ export default function ChatPage({ user, onLogout }) {
     <div className="chat-page">
       <TopBar user={user} onLogout={onLogout} />
 
-      <ContextSelector
-        families={families}
-        phases={phases}
-        familyId={familyId}
-        phaseId={phaseId}
-        onFamilyChange={handleFamilyChange}
-        onPhaseChange={handlePhaseChange}
-      />
+      {installation && !installation.configured && user.role === "expert" && (
+        <InstallationForm saving={savingInstallation} error={installationError} onSubmit={handleInstallation} />
+      )}
+      {installation && !installation.configured && user.role !== "expert" && (
+        <p className="error" role="alert">
+          Stabilimento e linea di questa installazione non sono ancora impostati: chiedi a un esperto di farlo. Fino ad
+          allora la diagnosi non è disponibile.
+        </p>
+      )}
+      {installation?.configured && stations.length === 0 && (
+        <p className="hint">
+          Nessuna stazione è ancora configurata: {user.role === "expert" ? "creale nella pagina Impianti" : "chiedi a un esperto di crearle"}.
+        </p>
+      )}
+
+      {installation?.configured && (
+        <>
+          <StationMachineSelector
+            stations={stations}
+            machines={machines}
+            stationId={stationId}
+            machineId={machineId}
+            onStationChange={handleStationChange}
+            onMachineChange={handleMachineChange}
+          />
+          <ContextSelector
+            families={families}
+            phases={phases}
+            familyId={familyId}
+            phaseId={phaseId}
+            onFamilyChange={handleFamilyChange}
+            onPhaseChange={handlePhaseChange}
+            familyLabel="Famiglia di prodotto"
+            familyPlaceholder="Tutte (solo diagnosi generiche)"
+          />
+        </>
+      )}
 
       {messages.length > 0 && (
         <div className="conversation-actions">

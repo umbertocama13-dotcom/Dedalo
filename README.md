@@ -129,10 +129,11 @@ dedalo/
 ├── frontend/
 │   ├── src/
 │   │   ├── services/api.js         # unico ponte verso il backend
-│   │   ├── components/             # TopBar, ContextSelector, ChatInput, ChatMessageList, DiagnosisResult,
-│   │   │                           # ChoiceOptions, DiagnosticsTable, DiagnosticForm, CsvGuide, CsvImportPanel, LoginForm
-│   │   ├── pages/                  # LoginPage, ChatPage, KnowledgeBasePage
-│   │   ├── utils/saveFile.js       # download di file dal browser
+│   │   ├── components/             # TopBar, ContextSelector, StationMachineSelector, ChatInput, ChatMessageList, DiagnosisResult,
+│   │   │                           # ChoiceOptions, DiagnosticsTable, DiagnosticForm, ComponentPicker, AssetForm, ComponentForm,
+│   │   │                           # AssetTree, InstallationFields, InstallationForm, CsvGuide, CsvImportPanel, LoginForm
+│   │   ├── pages/                  # LoginPage, SetupPage, ChatPage, KnowledgeBasePage, AssetsPage, UsersPage
+│   │   ├── utils/                  # saveFile.js (download), assetTree.js (gerarchia degli impianti)
 │   │   ├── styles/app.css
 │   │   ├── App.jsx                 # routing e sessione
 │   │   └── main.jsx
@@ -276,17 +277,20 @@ Apri **http://localhost:5173**. Build di produzione: `npm run build` (file in `f
 
 ### Chat di diagnosi (entrambi i ruoli)
 
-1. Scegli la **famiglia di prodotto**. La **fase** è facoltativa: se la cella si ferma e non sai dove sta il guasto, lascia "*Non so / tutte le fasi*".
-2. Descrivi il sintomo con parole tue e premi Invio (Shift+Invio va a capo).
-3. Leggi la risposta:
+1. Scegli **stazione** e **macchina** (obbligatorie): la macchina restringe le ipotesi a quelle collegate a quella macchina più quelle valide per tutte le macchine.
+2. Scegli la **famiglia di prodotto**. Il valore predefinito "*Tutte (solo diagnosi generiche)*" cerca solo le diagnosi valide per ogni famiglia (per esempio il trasportatore pallet, comune a tutta la linea). La **fase** è facoltativa e si sceglie solo con una famiglia: se la cella si ferma e non sai dove sta il guasto, lascia "*Non so / tutte le fasi*".
+3. Descrivi il sintomo con parole tue e premi Invio (Shift+Invio va a capo).
+4. Leggi la risposta:
    - **ipotesi**, ordinate per probabilità stimata. Per ognuna: componente, ambito (tutte le famiglie, tutta la famiglia, una fase), barra della probabilità, sintomo registrato, causa e soluzione. In fondo, la quota "*Nessuna di queste ipotesi*";
    - **"Nessuna corrispondenza sicura"** (riquadro giallo): le ipotesi sono solo simili al sintomo, da verificare con attenzione;
    - **"Nessun dato disponibile"**: nulla di compatibile, nessuna procedura suggerita.
-4. Se compare una **domanda di scelta**, tocca l'opzione giusta: le ipotesi delle altre opzioni vengono escluse. "*Nessuna di queste*" le esclude tutte.
-5. Con l'assistente AI attivo può comparire una **domanda aperta**: rispondi nella casella di testo.
-6. "*Nuova conversazione*" azzera la chat. Anche cambiare famiglia o fase avvia una nuova conversazione.
+5. Se compare una **domanda di scelta**, tocca l'opzione giusta: le ipotesi delle altre opzioni vengono escluse. "*Nessuna di queste*" le esclude tutte.
+6. Con l'assistente AI attivo può comparire una **domanda aperta**: rispondi nella casella di testo.
+7. "*Nuova conversazione*" azzera la chat. Anche cambiare stazione, macchina, famiglia o fase avvia una nuova conversazione.
 
-Esempi con i dati del seed (modalità offline):
+Se stabilimento e linea dell'installazione non sono ancora impostati (database creati prima di questa versione), la chat è **bloccata**: un esperto li imposta dalla schermata che compare al suo posto, un operatore vede l'invito a chiamare un esperto.
+
+Esempi con i dati del seed (modalità offline), con una stazione e una macchina qualsiasi (nel seed nessuna diagnosi è ancora collegata a un componente, quindi la macchina non toglie ipotesi):
 
 | Famiglia / fase | Testo | Risultato |
 |---|---|---|
@@ -308,6 +312,17 @@ Link **Knowledge base** nella barra in alto.
 - **Import ed export CSV**: vedi la guida qui sotto, riportata anche nella pagina.
 
 Ogni modifica è visibile subito in chat, senza riavvii.
+
+- **Componente registrato** (facoltativo): collega la diagnosi a un componente della pagina Impianti, e quindi alla sua macchina. Il testo "*Componente*" resta quello mostrato all'operatore. Se la stazione, la macchina o il componente non esistono ancora, **Crea qui** li crea in ordine (stazione → macchina → componente) senza uscire dal form.
+
+### Impianti (solo `expert`)
+
+Link **Impianti** nella barra in alto.
+
+- **Stabilimento e linea** sono impostati una volta sola (al primo avvio, oppure dalla schermata una tantum dei database creati prima) e non si cambiano dall'interfaccia. Correzione di emergenza solo per lo sviluppatore: variabili `PLANT_*` / `LINE_*` di `backend/.env` (vedi [Configurazione](#configurazione)).
+- **Stazioni** (sotto la linea), **macchine** (sotto una stazione) e **componenti** (di una macchina, oppure generici: validi per più macchine). Una macchina non si crea senza stazione.
+- Niente eliminazione: si **disattiva** (*Modifica* → togli la spunta *Attiva*). Un elemento disattivato non compare più nelle scelte, ma resta per lo storico, e il suo **codice non si può riusare**.
+- **Filtro in chat**: scelta una macchina, una diagnosi collegata (tramite il componente) a **un'altra** macchina viene esclusa; quelle senza componente o con un componente generico restano. Finché nessuna diagnosi è collegata, il filtro non toglie nulla.
 
 ## Guida al CSV per l'esperto
 
@@ -331,6 +346,7 @@ Ogni modifica è visibile subito in chat, senza riavvii.
 | `affected_component` | sì | il componente, massimo 150 caratteri |
 | `probable_cause` | sì | la causa probabile |
 | `recommended_solution` | sì | la procedura da seguire |
+| `component_code` | no | codice di un componente della pagina Impianti (maiuscole e minuscole non contano): collega la diagnosi a quella macchina. Vuota = valida per tutte le macchine. Un codice inesistente o disattivato è un errore. Un file **senza** questa colonna (export precedenti) non cambia i collegamenti già fatti |
 
 ### Regole
 
@@ -377,8 +393,9 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1 -Version 2.
 ### Primo avvio
 
 1. Doppio clic sull'icona **Dedalo**.
-2. Schermata *Benvenuto in Dedalo*: username e password del primo **esperto**, e se caricare le diagnosi di esempio.
-3. L'esperto crea gli account degli operatori dalla pagina **Utenti**.
+2. Schermata *Benvenuto in Dedalo*: username e password del primo **esperto**, **stabilimento e linea** (codice e nome: non si cambiano più dall'interfaccia) e se caricare le diagnosi di esempio.
+3. L'esperto crea stazioni e macchine dalla pagina **Impianti**: servono agli operatori per avviare la diagnosi.
+4. L'esperto crea gli account degli operatori dalla pagina **Utenti**.
 
 ### Dove sono i dati
 
@@ -430,6 +447,7 @@ Template commentato in [backend/.env.example](backend/.env.example). Le variabil
 | `EMBEDDING_MODEL` | `nickprock/sentence-bert-base-italian-xxl-uncased` | modello di embedding locale |
 | `ONNX_MODEL_DIR` | `backend/models/sentence-bert-base-italian-xxl-uncased` | cartella del modello esportato, solo con `EMBEDDING_BACKEND=onnx` |
 | `SAMPLE_DIAGNOSTICS_CSV` | vuota | CSV proposto come dati di esempio al primo avvio (vuota = opzione non disponibile) |
+| `PLANT_CODE`, `PLANT_NAME`, `LINE_CODE`, `LINE_NAME` | vuote | **solo sviluppatore, solo server**: correggono stabilimento e linea impostati all'installazione. All'avvio, se diversi dal database, aggiornano le righe esistenti (stesso id) e lo scrivono nel log. Non creano mai la linea. Ignorate dall'app desktop |
 | `EMBEDDING_QUERY_PREFIX` / `EMBEDDING_DOCUMENT_PREFIX` | vuote | prefissi richiesti da alcuni modelli (es. e5: `query: ` / `passage: `) |
 | `SEMANTIC_USE_FUZZY` | `true` | usa anche la somiglianza fuzzy (aiuta con i refusi) |
 | `SEMANTIC_RECALL_THRESHOLD` | `0.50` | sotto questo punteggio un'ipotesi non viene mostrata |
@@ -514,7 +532,15 @@ Documentazione interattiva su http://127.0.0.1:8000/docs. Tutti gli endpoint tra
 | GET | `/diagnostics/import-template` | expert | modello CSV con esempi |
 | POST | `/diagnostics/import?dry_run=true` | expert | import CSV (`multipart/form-data`, campo `file`); `dry_run=false` scrive |
 | GET | `/setup/status` | pubblico | `{"needs_setup": true}` se non esiste ancora nessun utente |
-| POST | `/setup` | pubblico, **solo senza utenti** | crea il primo esperto ed eventualmente carica le diagnosi di esempio |
+| POST | `/setup` | pubblico, **solo senza utenti** | crea il primo esperto, stabilimento e linea (`plant_code`, `plant_name`, `line_code`, `line_name`: tutti o nessuno) ed eventualmente carica le diagnosi di esempio |
+| GET | `/installation` | tutti | stabilimento e linea: `{"configured": false, ...}` finché non sono impostati |
+| POST | `/installation` | expert | imposta stabilimento e linea, una sola volta (409 se già impostati) |
+| GET | `/assets` | tutti | stabilimento, linea, stazioni e macchine (anche disattivate) |
+| POST | `/assets` | expert | crea una stazione (`parent_id` = linea) o una macchina (`parent_id` = stazione) |
+| PUT | `/assets/{asset_id}` | expert | modifica o disattiva una stazione o macchina (409 per stabilimento e linea) |
+| GET | `/components` | tutti | componenti (anche disattivati) |
+| POST | `/components` | expert | crea un componente (`asset_id` = macchina, vuoto = generico) |
+| PUT | `/components/{component_id}` | expert | modifica o disattiva un componente |
 | GET | `/users` | expert | elenco utenti |
 | POST | `/users` | expert | crea un utente (`operator` o `expert`) |
 
@@ -525,6 +551,8 @@ POST /diagnosis
 {
   "family_id": 3,
   "cycle_phase_id": null,
+  "station_asset_id": 4,
+  "machine_asset_id": 8,
   "messages": [{ "role": "operator", "content": "la cella si pianta e va in allarme a metà ciclo" }],
   "excluded_diagnostic_ids": []
 }
@@ -550,6 +578,7 @@ Risposta (abbreviata):
 }
 ```
 
+- `family_id`, `station_asset_id` e `machine_asset_id` sono **facoltativi**: senza famiglia si cercano solo le diagnosi generiche; senza macchina non c'è filtro per macchina (comportamento delle versioni precedenti). L'interfaccia invia sempre stazione e macchina. Una macchina che non appartiene alla stazione indicata dà 400.
 - `status`: `hypotheses` oppure `no_match`. Chi usa l'API deve sempre decidere in base a questo campo.
 - `confidence`: `high` o `low`. `mode`: `deterministic` o `llm`.
 - Le `probability` delle ipotesi più `unknown_probability` sommano a 100.

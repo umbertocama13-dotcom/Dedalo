@@ -84,4 +84,9 @@ def test_openapi_documents_every_route(app: FastAPI) -> None:
         "/setup/status",
         "/setup",
         "/users",
+        "/installation",
+        "/assets",
+        "/assets/{asset_id}",
+        "/components",
+        "/components/{component_id}",
     }

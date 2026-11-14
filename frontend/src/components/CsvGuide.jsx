@@ -116,6 +116,18 @@ export default function CsvGuide({ families, phasesByFamily }) {
               <td>La procedura da seguire.</td>
               <td>Pulire il sensore e riposizionarlo secondo la dima</td>
             </tr>
+            <tr>
+              <td>
+                <code>component_code</code>
+              </td>
+              <td>No</td>
+              <td>
+                Codice di un componente della pagina Impianti: collega la diagnosi a quella macchina, così la chat la
+                propone solo su quella macchina. Vuota = valida per tutte le macchine. Un file senza questa colonna non
+                cambia i collegamenti già fatti.
+              </td>
+              <td>SENS-PAL-20</td>
+            </tr>
           </tbody>
         </table>
       </div>

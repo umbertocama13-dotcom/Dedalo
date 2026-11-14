@@ -7,6 +7,8 @@ import DiagnosticsTable from "../components/DiagnosticsTable.jsx";
 import TopBar from "../components/TopBar.jsx";
 import { useAuthGuard } from "../hooks/useAuthGuard.js";
 import {
+  createAsset,
+  createComponent,
   createDiagnostic,
   deleteDiagnostic,
   downloadImportTemplate,
@@ -14,6 +16,8 @@ import {
   getFamilies,
   getPhases,
   importDiagnosticsCsv,
+  listAssets,
+  listComponents,
   listDiagnostics,
   updateDiagnostic,
 } from "../services/api.js";
@@ -33,6 +37,8 @@ export default function KnowledgeBasePage({ user, onLogout }) {
   const [phasesByFamily, setPhasesByFamily] = useState({});
   const [filters, setFilters] = useState({ familyId: null, cyclePhaseId: null, search: "" });
   const [diagnostics, setDiagnostics] = useState([]);
+  const [assets, setAssets] = useState([]);
+  const [components, setComponents] = useState([]);
   // null = form closed, {} = new diagnostic, a diagnostic = editing it.
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -65,6 +71,49 @@ export default function KnowledgeBasePage({ user, onLogout }) {
       ignore = true;
     };
   }, [guarded]);
+
+  const fetchRegistry = useCallback(
+    () => Promise.all([guarded(listAssets)(), guarded(listComponents)()]),
+    [guarded],
+  );
+
+  async function loadRegistry() {
+    const [loadedAssets, loadedComponents] = await fetchRegistry();
+    setAssets(loadedAssets);
+    setComponents(loadedComponents);
+  }
+
+  useEffect(() => {
+    let ignore = false;
+    fetchRegistry()
+      .then(([loadedAssets, loadedComponents]) => {
+        if (!ignore) {
+          setAssets(loadedAssets);
+          setComponents(loadedComponents);
+        }
+      })
+      .catch((err) => {
+        if (!ignore) {
+          setError(err.message);
+        }
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [fetchRegistry]);
+
+  // "Crea qui" in the diagnostic form saves at once, then refreshes the lists it chooses from.
+  async function handleCreateAsset(asset) {
+    const created = await guarded(createAsset)(asset);
+    await loadRegistry();
+    return created;
+  }
+
+  async function handleCreateComponent(component) {
+    const created = await guarded(createComponent)(component);
+    await loadRegistry();
+    return created;
+  }
 
   useEffect(() => {
     let ignore = false;
@@ -157,6 +206,10 @@ export default function KnowledgeBasePage({ user, onLogout }) {
               initial={editing}
               families={families}
               phasesByFamily={phasesByFamily}
+              assets={assets}
+              components={components}
+              onCreateAsset={handleCreateAsset}
+              onCreateComponent={handleCreateComponent}
               saving={saving}
               error={formError}
               onSubmit={handleSave}
