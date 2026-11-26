@@ -107,7 +107,10 @@ def export_rows_csv(columns: Sequence[str], rows: Iterable[Mapping[str, Any]]) -
         The file content: UTF-8 with BOM, semicolon separated, cells protected against formulas.
     """
     buffer = io.StringIO()
-    writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
+    # QUOTE_ALL: every cell in quotes. By default only cells containing ";" or a line break are
+    # quoted, so a sentence with a comma was split when the file was opened with the comma
+    # among the separators (LibreOffice import dialog, Excel text-to-columns, other locales).
+    writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n", quoting=csv.QUOTE_ALL)
     writer.writerow(columns)
     for row in rows:
         writer.writerow([_protect_formula("" if row.get(column) is None else str(row[column])) for column in columns])

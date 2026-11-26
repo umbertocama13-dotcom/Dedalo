@@ -4,6 +4,8 @@ Seed facts used here: 36 diagnostics; family 3 rows are ids 26-36; phase 10 rows
 diagnostic 30 is scoped to family 3, phase 9 ("Ingresso pallet", number 1).
 """
 
+import csv
+import io
 from collections.abc import Callable
 from typing import Any
 
@@ -127,22 +129,27 @@ def test_deletes_a_diagnostic_or_404(db_connection: Connection) -> None:
 # --- CSV ------------------------------------------------------------------------------
 
 
-def test_export_contains_every_diagnostic(db_connection: Connection) -> None:
-    lines = kb.export_csv(db_connection).decode("utf-8-sig").strip().split("\r\n")
+def read_csv(content: bytes) -> list[list[str]]:
+    """Reads an exported file the way a spreadsheet does: quoted cells, ";" as separator."""
+    return list(csv.reader(io.StringIO(content.decode("utf-8-sig")), delimiter=";"))
 
-    assert lines[0].startswith("id;family_name;phase_number;phase_name;")
-    assert len(lines) == 37
-    assert lines[30].startswith("30;Cella di saldatura robotizzata;1;Ingresso pallet;")
+
+def test_export_contains_every_diagnostic(db_connection: Connection) -> None:
+    rows = read_csv(kb.export_csv(db_connection))
+
+    assert rows[0][:4] == ["id", "family_name", "phase_number", "phase_name"]
+    assert len(rows) == 37
+    assert rows[30][:4] == ["30", "Cella di saldatura robotizzata", "1", "Ingresso pallet"]
 
 
 def test_template_uses_a_real_family_and_phase(db_connection: Connection) -> None:
-    lines = kb.template_csv(db_connection).decode("utf-8-sig").strip().split("\r\n")
+    rows = read_csv(kb.template_csv(db_connection))
 
-    assert len(lines) == 4
-    assert lines[1].startswith(";;;;Esempio")
+    assert len(rows) == 4
+    assert rows[1][:5] == ["", "", "", "", "Esempio: la macchina non si avvia"]
     # Families are listed by name, so the first one is "Cella di assemblaggio robotizzata".
-    assert lines[2].startswith(";Cella di assemblaggio robotizzata;;;Esempio")
-    assert lines[3].startswith(";Cella di assemblaggio robotizzata;1;Carico pezzo;Esempio")
+    assert rows[2][:5] == ["", "Cella di assemblaggio robotizzata", "", "", "Esempio: la cella non completa il ciclo"]
+    assert rows[3][:5] == ["", "Cella di assemblaggio robotizzata", "1", "Carico pezzo", "Esempio: il pezzo non viene caricato"]
 
 
 # --- Link to a registered component (point 1.2) -----------------------------------------

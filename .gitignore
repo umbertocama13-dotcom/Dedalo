@@ -53,3 +53,6 @@ backups/
 
 # Calibration fixtures of a customer: they contain the operators' sentences
 calibrazione/
+
+# Manual database backups (contain real data)
+dedalo-backup-*.sql

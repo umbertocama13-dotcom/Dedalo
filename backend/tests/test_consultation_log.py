@@ -172,7 +172,7 @@ def test_export_has_one_line_per_turn(
     content = client.get("/diagnosis/sessions/export", headers=expert_headers).content.decode("utf-8-sig")
 
     lines = content.strip().split("\r\n")
-    assert lines[0].startswith("conversation_id;started_at;username")
+    assert lines[0].startswith('"conversation_id";"started_at";"username"')
     assert len(lines) == 3
     assert "'=SOMMA(A1) non parte" in content  # protected against Excel formulas
 

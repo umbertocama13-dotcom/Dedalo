@@ -141,6 +141,6 @@ def test_import_without_status_column_loads_drafts_with_history(db_connection: C
 def test_export_includes_the_status_and_reimporting_it_changes_nothing(db_connection: Connection) -> None:
     exported = knowledge_base_service.export_csv(db_connection)
 
-    assert exported.decode("utf-8-sig").splitlines()[0].endswith("validation_status")
+    assert exported.decode("utf-8-sig").splitlines()[0].endswith('"validation_status"')
     report = import_service.import_diagnostics_csv(db_connection, exported, created_by=EXPERT_ID, dry_run=True)
     assert (report.errors, report.to_update, report.to_create) == ([], 0, 0)

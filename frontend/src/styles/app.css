@@ -230,6 +230,8 @@ label.checkbox input {
 
 .chat-page {
   height: 100vh;
+  /* In a small window the page scrolls instead of squeezing the messages (see .messages). */
+  overflow-y: auto;
   max-width: 900px;
   margin: 0 auto;
   display: flex;
@@ -245,7 +247,8 @@ label.checkbox input {
 }
 
 .chat-page .context-selector {
-  padding: 1rem;
+  padding: 0.5rem 1rem;
+  gap: 0.75rem;
   border-bottom: 1px solid var(--border);
 }
 
@@ -257,6 +260,8 @@ label.checkbox input {
 
 .messages {
   flex: 1;
+  /* Always room for a few messages: the selectors and the outcome panel never take it all. */
+  min-height: 16rem;
   overflow-y: auto;
   padding: 1rem;
   display: flex;
@@ -626,11 +631,20 @@ button.link-button {
 
 .outcome-panel {
   display: grid;
-  gap: 0.5rem;
+  /* Hypothesis and note side by side, buttons below: half the height of a single column. */
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0 1rem 0.5rem;
   border: 1px solid #d5dae3;
   border-radius: 6px;
   padding: 0.75rem;
   background: #f8f9fb;
+}
+
+.outcome-panel > strong,
+.outcome-panel > .form-actions,
+.outcome-panel > p {
+  grid-column: 1 / -1;
 }
 
 /* --- Validation and history of diagnostics --- */

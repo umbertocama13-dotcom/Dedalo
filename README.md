@@ -384,6 +384,7 @@ Per il primo caricamento con gli esperti c'è un modello di intervista, un compo
 - Le diagnosi **assenti dal file restano invariate**: il CSV non cancella mai nulla.
 - **Un solo errore blocca tutto il file**: non viene salvata nessuna riga.
 - Stesso sintomo su più righe = **cause alternative**: usa sempre la stessa dicitura.
+- **Virgole e punti e virgola nelle frasi**: l'export mette **ogni cella tra virgolette**, così una virgola dentro una frase non viene mai letta come separatore. Se apri il file con *Dati → Da testo/CSV* (Excel) o con la finestra di importazione di LibreOffice, scegli come separatore **solo il punto e virgola** e come delimitatore di testo il **doppio apice** (`"`). Se modifichi e salvi di nuovo da Excel, il file va bene anche senza virgolette: l'import le gestisce in entrambi i casi.
 - Separatore `;` o `,`, codifica UTF-8 (accettato anche il CSV di Excel per Windows), massimo 2 MB e 5000 righe.
 - Un testo che inizia con `=`, `+`, `-` o `@` viene esportato con un apostrofo davanti, così Excel non lo esegue come formula. In import l'apostrofo viene tolto.
 

@@ -232,6 +232,10 @@ CRUD di famiglie e fasi per l'esperto. L'eliminazione controlla prima i riferime
 - **Ricerche "senza risposta"** = `no_match` oppure confidenza bassa all'ultimo turno. L'elenco può mostrare anche tutte le ricerche, perché vanno eliminate anche quelle risolte, altrimenti il registro cresce senza limite.
 - **Crea diagnosi da questa ricerca**: form precompilato con il primo testo dell'operatore, famiglia e fase; poi la stessa domanda di convalida della knowledge base; poi `POST /diagnostics?source_conversation_id=`, che crea ed elimina in un'unica transazione (punto 1.3).
 
+### Correzione: virgole nelle frasi dell'export CSV
+
+L'export metteva le virgolette solo alle celle con il separatore `;` o un a capo (comportamento predefinito di `csv.writer`). Una frase con una virgola restava senza virgolette, e un programma che tratta anche la virgola come separatore (finestra di importazione di LibreOffice, *testo in colonne* di Excel, impostazioni regionali diverse) la spezzava. Ora `export_rows_csv` usa `QUOTE_ALL`: ogni cella è tra virgolette, per l'export delle diagnosi, il modello e l'export delle ricerche. L'import non cambia: il lettore accetta sia celle con sia senza virgolette. *Scartato* aggiungere la riga `sep=;` all'inizio: dice a Excel quale separatore usare, ma obbligava il parser dell'import a saltarla e confondeva gli altri programmi che leggono il file.
+
 ### Limiti
 
 - Una diagnosi eliminata dopo essere stata usata resta nei conteggi delle "più usate" senza testo (mostrata come "diagnosi eliminata").

@@ -98,7 +98,9 @@ def test_csv_downloads(client: TestClient, expert_headers: dict[str, str], path:
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/csv")
     assert response.headers["content-disposition"] == f'attachment; filename="{filename}"'
-    assert response.content.startswith(b"\xef\xbb\xbf" + CSV_HEADER.encode())
+    # Every cell is quoted, so a comma inside a sentence is never read as a separator.
+    quoted_header = ";".join(f'"{column}"' for column in CSV_HEADER.split(";"))
+    assert response.content.startswith(b"\xef\xbb\xbf" + quoted_header.encode())
 
 
 def test_import_is_a_dry_run_by_default(client: TestClient, expert_headers: dict[str, str], db_connection: Connection) -> None:

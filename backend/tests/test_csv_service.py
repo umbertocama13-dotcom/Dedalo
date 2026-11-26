@@ -1,5 +1,8 @@
 """Unit tests for CSV export and parsing, without a database."""
 
+import csv
+import io
+
 import pytest
 
 from app.services.csv_service import CSV_COLUMNS, CsvError, export_diagnostics_csv, parse_diagnostics_csv
@@ -41,9 +44,21 @@ def test_export_is_excel_friendly() -> None:
 
     assert content.startswith(b"\xef\xbb\xbf")
     lines = content.decode("utf-8-sig").split("\r\n")
-    assert lines[0] == HEADER
+    # Every cell is quoted (see the test below).
+    assert lines[0] == ";".join(f'"{column}"' for column in CSV_COLUMNS)
     # The last two cells are component_code and validation_status, empty in this row.
-    assert lines[1] == VALID_ROW + ";;"
+    assert lines[1] == ";".join(f'"{cell}"' for cell in (VALID_ROW + ";;").split(";"))
+
+
+def test_a_comma_inside_a_sentence_is_never_a_separator() -> None:
+    sentence = "Il sensore, sporco o spostato, non dà il consenso"
+    content = export_diagnostics_csv([row(probable_cause=sentence)]).decode("utf-8-sig")
+
+    # Even a reader that also splits on commas finds the sentence in one quoted cell.
+    assert f'"{sentence}"' in content
+    cells = next(csv.reader(io.StringIO(content.split("\r\n")[1]), delimiter=";"))
+    assert sentence in cells
+    assert parse_diagnostics_csv(content.encode("utf-8")).rows[0].probable_cause == sentence
 
 
 def test_component_code_is_exported_and_read_back() -> None:
@@ -66,7 +81,7 @@ def test_file_without_component_code_column_is_still_accepted() -> None:
 def test_export_writes_none_as_empty_cells() -> None:
     content = export_diagnostics_csv([row(family_name=None, phase_number=None, phase_name=None)])
 
-    assert content.decode("utf-8-sig").split("\r\n")[1].startswith("12;;;;Il pallet")
+    assert content.decode("utf-8-sig").split("\r\n")[1].startswith('"12";"";"";"";"Il pallet')
 
 
 def test_export_then_parse_gives_back_the_same_values() -> None:
