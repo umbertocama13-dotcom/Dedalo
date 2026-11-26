@@ -166,5 +166,5 @@ def test_diagnostic_can_be_linked_to_a_component(db_connection: Connection) -> N
 
 def test_link_to_an_unknown_or_deactivated_component_is_refused(db_connection: Connection) -> None:
     assert_http_error(lambda: kb.create_diagnostic(db_connection, data(component_id=999), created_by=EXPERT_ID), 404)
-    db_connection.execute(text("UPDATE components SET is_active = 0 WHERE id = 4"))
+    db_connection.execute(text("UPDATE legacy_components SET is_active = 0 WHERE id = 4"))
     assert_http_error(lambda: kb.create_diagnostic(db_connection, data(component_id=4), created_by=EXPERT_ID), 400)

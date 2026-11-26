@@ -192,7 +192,7 @@ INSERT INTO assets (id, parent_id, asset_type, code, name) VALUES
     (7, 4,    'machine', 'ROB-20',  'Robot di saldatura ST20'),
     (8, 4,    'machine', 'NAS-20',  'Nastro trasportatore pallet ST20');
 
-INSERT INTO components (id, asset_id, code, name) VALUES
+INSERT INTO legacy_components (id, asset_id, code, name) VALUES
     (1, 5,    'PINZA-10',      'Pinza pneumatica robot ST10'),
     (2, 7,    'TRAINAFILO-20', 'Trainafilo robot ST20'),
     (3, 8,    'SENS-PAL-20',   'Sensore presenza pallet ST20'),

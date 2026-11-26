@@ -27,7 +27,7 @@ def empty_installation(db_connection: Connection) -> Connection:
     db_connection.execute(text("DELETE FROM diagnostics"))
     db_connection.execute(text("DELETE FROM users"))
     # A fresh install has no plant registry either: plant and line come from the setup.
-    db_connection.execute(text("DELETE FROM components"))
+    db_connection.execute(text("DELETE FROM legacy_components"))
     db_connection.execute(text("UPDATE assets SET parent_id = NULL"))
     db_connection.execute(text("DELETE FROM assets"))
     return db_connection

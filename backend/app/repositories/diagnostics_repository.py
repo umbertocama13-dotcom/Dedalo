@@ -25,7 +25,7 @@ _SELECT_DIAGNOSTICS = (
     "FROM diagnostics d "
     "LEFT JOIN product_families f ON f.id = d.family_id "
     "LEFT JOIN cycle_phases p ON p.id = d.cycle_phase_id "
-    "LEFT JOIN components c ON c.id = d.component_id "
+    "LEFT JOIN legacy_components c ON c.id = d.component_id "
 )
 
 
@@ -61,7 +61,7 @@ def list_candidates(
             "       p.phase_number, p.phase_name "
             "FROM diagnostics d "
             "LEFT JOIN cycle_phases p ON p.id = d.cycle_phase_id "
-            "LEFT JOIN components c ON c.id = d.component_id "
+            "LEFT JOIN legacy_components c ON c.id = d.component_id "
             "WHERE d.validation_status = 'validated' "
             "  AND (d.family_id IS NULL OR d.family_id = :family_id) "
             "  AND (:cycle_phase_id IS NULL OR d.cycle_phase_id IS NULL OR d.cycle_phase_id = :cycle_phase_id) "

@@ -12,7 +12,7 @@ from sqlalchemy import Connection, text
 _SELECT_COMPONENTS = (
     "SELECT c.id, c.asset_id, a.code AS asset_code, a.name AS asset_name, c.code, c.name, c.is_active, "
     "       c.created_at, c.updated_at "
-    "FROM components c "
+    "FROM legacy_components c "
     "LEFT JOIN assets a ON a.id = c.asset_id "
 )
 
@@ -73,7 +73,7 @@ def insert_component(connection: Connection, asset_id: int | None, code: str, na
         The id of the new component.
     """
     result = connection.execute(
-        text("INSERT INTO components (asset_id, code, name) VALUES (:asset_id, :code, :name)"),
+        text("INSERT INTO legacy_components (asset_id, code, name) VALUES (:asset_id, :code, :name)"),
         {"asset_id": asset_id, "code": code, "name": name},
     )
     return int(result.lastrowid)
@@ -97,7 +97,7 @@ def update_component(
     """
     result = connection.execute(
         text(
-            "UPDATE components SET asset_id = :asset_id, code = :code, name = :name, is_active = :is_active, "
+            "UPDATE legacy_components SET asset_id = :asset_id, code = :code, name = :name, is_active = :is_active, "
             # Set explicitly: SQLite has no ON UPDATE CURRENT_TIMESTAMP.
             "updated_at = CURRENT_TIMESTAMP WHERE id = :component_id"
         ),

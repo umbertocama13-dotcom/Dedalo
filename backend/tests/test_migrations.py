@@ -98,7 +98,7 @@ EXPECTED_COLUMNS = {
         ("created_at", False),
         ("updated_at", False),
     ],
-    "components": [
+    "legacy_components": [
         ("id", False),
         ("asset_id", True),
         ("code", False),
@@ -150,11 +150,99 @@ EXPECTED_COLUMNS = {
         ("resolved_diagnostic_id", False),
         ("session_count", False),
     ],
+    # --- 0007: registry and problems ---
+    "plant": [("id", False), ("code", False), ("name", False), ("created_at", False), ("updated_at", False)],
+    "production_lines": [
+        ("id", False),
+        ("code", False),
+        ("name", False),
+        ("is_active", False),
+        ("created_at", False),
+        ("updated_at", False),
+    ],
+    "stations": [
+        ("id", False),
+        ("line_id", False),
+        ("code", False),
+        ("name", False),
+        ("position", False),
+        ("is_active", False),
+        ("created_at", False),
+        ("updated_at", False),
+    ],
+    "components": [
+        ("id", False),
+        ("line_id", False),
+        ("station_id", False),
+        ("code", False),
+        ("name", False),
+        ("component_type", True),
+        ("manufacturer_model", True),
+        ("is_active", False),
+        ("created_at", False),
+        ("updated_at", False),
+    ],
+    "product_models": [("id", False), ("name", False), ("is_active", False), ("created_at", False), ("updated_at", False)],
+    "model_variants": [
+        ("id", False),
+        ("model_id", False),
+        ("code", False),
+        ("is_active", False),
+        ("created_at", False),
+        ("updated_at", False),
+    ],
+    "line_variants": [("id", False), ("line_id", False), ("variant_id", False)],
+    "problems": [
+        ("id", False),
+        ("description", False),
+        ("validation_status", False),
+        ("created_by", False),
+        ("updated_by", True),
+        ("created_at", False),
+        ("updated_at", False),
+    ],
+    "problem_causes": [("id", False), ("problem_id", False), ("position", False), ("description", False)],
+    "cause_solutions": [("id", False), ("cause_id", False), ("position", False), ("description", False)],
+    "problem_lines": [("id", False), ("problem_id", False), ("line_id", False)],
+    "problem_components": [("id", False), ("problem_id", False), ("line_id", False), ("component_id", False)],
+    "problem_models": [("id", False), ("problem_id", False), ("model_id", False)],
+    "problem_variants": [("id", False), ("problem_id", False), ("variant_id", False)],
+    "problems_history": [
+        ("id", False),
+        ("problem_id", False),
+        ("operation", False),
+        ("changed_by", True),
+        ("changed_at", False),
+        ("validation_status", False),
+        ("snapshot_json", False),
+    ],
 }
 # The four tables of a v2 database, before the migrations existed.
 LEGACY_TABLES = ("cycle_phases", "diagnostics", "product_families", "users")
 # Tables created by revisions after the baseline, children before parents.
-NEW_TABLES_CHILD_FIRST = ("diagnostics_history", "usage_counters", "diagnosis_turns", "diagnosis_sessions", "components", "assets")
+NEW_TABLES_CHILD_FIRST = (
+    "problems_history",
+    "problem_variants",
+    "problem_models",
+    "problem_components",
+    "problem_lines",
+    "cause_solutions",
+    "problem_causes",
+    "problems",
+    "line_variants",
+    "model_variants",
+    "product_models",
+    "components",
+    "stations",
+    "production_lines",
+    "plant",
+    "diagnostics_history",
+    "usage_counters",
+    "diagnosis_turns",
+    "diagnosis_sessions",
+    "legacy_components",
+    "assets",
+)
 # name -> (table, columns, referred table, referred columns, ON DELETE, ON UPDATE)
 EXPECTED_FOREIGN_KEYS = {
     "fk_cycle_phases_family": ("cycle_phases", ["family_id"], "product_families", ["id"], "RESTRICT", "CASCADE"),
@@ -168,9 +256,9 @@ EXPECTED_FOREIGN_KEYS = {
         "RESTRICT",
     ),
     "fk_diagnostics_created_by": ("diagnostics", ["created_by"], "users", ["id"], "RESTRICT", "CASCADE"),
-    "fk_diagnostics_component": ("diagnostics", ["component_id"], "components", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_diagnostics_component": ("diagnostics", ["component_id"], "legacy_components", ["id"], "RESTRICT", "RESTRICT"),
     "fk_assets_parent": ("assets", ["parent_id"], "assets", ["id"], "RESTRICT", "RESTRICT"),
-    "fk_components_asset": ("components", ["asset_id"], "assets", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_components_asset": ("legacy_components", ["asset_id"], "assets", ["id"], "RESTRICT", "RESTRICT"),
     "fk_diagnosis_sessions_user": ("diagnosis_sessions", ["user_id"], "users", ["id"], "SET NULL", "CASCADE"),
     "fk_diagnosis_sessions_family": ("diagnosis_sessions", ["family_id"], "product_families", ["id"], "RESTRICT", "RESTRICT"),
     "fk_diagnosis_sessions_phase": ("diagnosis_sessions", ["cycle_phase_id"], "cycle_phases", ["id"], "RESTRICT", "RESTRICT"),
@@ -187,6 +275,39 @@ EXPECTED_FOREIGN_KEYS = {
     "fk_diagnostics_updated_by": ("diagnostics", ["updated_by"], "users", ["id"], "RESTRICT", "CASCADE"),
     "fk_diagnostics_history_user": ("diagnostics_history", ["changed_by"], "users", ["id"], "SET NULL", "CASCADE"),
     "fk_diagnosis_turns_session": ("diagnosis_turns", ["session_id"], "diagnosis_sessions", ["id"], "CASCADE", "CASCADE"),
+    # --- 0007 ---
+    "fk_stations_line": ("stations", ["line_id"], "production_lines", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_components_station": ("components", ["station_id", "line_id"], "stations", ["id", "line_id"], "RESTRICT", "RESTRICT"),
+    "fk_model_variants_model": ("model_variants", ["model_id"], "product_models", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_line_variants_line": ("line_variants", ["line_id"], "production_lines", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_line_variants_variant": ("line_variants", ["variant_id"], "model_variants", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_problems_created_by": ("problems", ["created_by"], "users", ["id"], "RESTRICT", "CASCADE"),
+    "fk_problems_updated_by": ("problems", ["updated_by"], "users", ["id"], "RESTRICT", "CASCADE"),
+    "fk_problem_causes_problem": ("problem_causes", ["problem_id"], "problems", ["id"], "CASCADE", "CASCADE"),
+    "fk_cause_solutions_cause": ("cause_solutions", ["cause_id"], "problem_causes", ["id"], "CASCADE", "CASCADE"),
+    "fk_problem_lines_problem": ("problem_lines", ["problem_id"], "problems", ["id"], "CASCADE", "CASCADE"),
+    "fk_problem_lines_line": ("problem_lines", ["line_id"], "production_lines", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_problem_components_problem_line": (
+        "problem_components",
+        ["problem_id", "line_id"],
+        "problem_lines",
+        ["problem_id", "line_id"],
+        "CASCADE",
+        "CASCADE",
+    ),
+    "fk_problem_components_component": (
+        "problem_components",
+        ["component_id", "line_id"],
+        "components",
+        ["id", "line_id"],
+        "RESTRICT",
+        "RESTRICT",
+    ),
+    "fk_problem_models_problem": ("problem_models", ["problem_id"], "problems", ["id"], "CASCADE", "CASCADE"),
+    "fk_problem_models_model": ("problem_models", ["model_id"], "product_models", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_problem_variants_problem": ("problem_variants", ["problem_id"], "problems", ["id"], "CASCADE", "CASCADE"),
+    "fk_problem_variants_variant": ("problem_variants", ["variant_id"], "model_variants", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_problems_history_user": ("problems_history", ["changed_by"], "users", ["id"], "SET NULL", "CASCADE"),
 }
 EXPECTED_UNIQUE_CONSTRAINTS = {
     "uq_users_username": ("users", ["username"]),
@@ -194,7 +315,7 @@ EXPECTED_UNIQUE_CONSTRAINTS = {
     "uq_cycle_phases_family_number": ("cycle_phases", ["family_id", "phase_number"]),
     "uq_cycle_phases_id_family": ("cycle_phases", ["id", "family_id"]),
     "uq_assets_code": ("assets", ["code"]),
-    "uq_components_code": ("components", ["code"]),
+    "uq_components_code": ("legacy_components", ["code"]),
     "uq_diagnosis_sessions_conversation": ("diagnosis_sessions", ["conversation_id"]),
     "uq_diagnosis_turns_session_index": ("diagnosis_turns", ["session_id", "turn_index"]),
     "uq_usage_counters_dimensions": (
@@ -211,6 +332,21 @@ EXPECTED_UNIQUE_CONSTRAINTS = {
             "resolved_diagnostic_id",
         ],
     ),
+    # --- 0007 ---
+    "uq_production_lines_code": ("production_lines", ["code"]),
+    "uq_stations_line_code": ("stations", ["line_id", "code"]),
+    "uq_stations_id_line": ("stations", ["id", "line_id"]),
+    "uq_components_line_code": ("components", ["line_id", "code"]),
+    "uq_components_id_line": ("components", ["id", "line_id"]),
+    "uq_product_models_name": ("product_models", ["name"]),
+    "uq_model_variants_code": ("model_variants", ["code"]),
+    "uq_line_variants_line_variant": ("line_variants", ["line_id", "variant_id"]),
+    "uq_problem_causes_problem_position": ("problem_causes", ["problem_id", "position"]),
+    "uq_cause_solutions_cause_position": ("cause_solutions", ["cause_id", "position"]),
+    "uq_problem_lines_problem_line": ("problem_lines", ["problem_id", "line_id"]),
+    "uq_problem_components_problem_component": ("problem_components", ["problem_id", "component_id"]),
+    "uq_problem_models_problem_model": ("problem_models", ["problem_id", "model_id"]),
+    "uq_problem_variants_problem_variant": ("problem_variants", ["problem_id", "variant_id"]),
 }
 EXPECTED_INDEXES = {
     "idx_diagnostics_context": ("diagnostics", ["family_id", "cycle_phase_id"]),
@@ -218,7 +354,7 @@ EXPECTED_INDEXES = {
     "idx_diagnostics_created_by": ("diagnostics", ["created_by"]),
     "idx_diagnostics_component": ("diagnostics", ["component_id"]),
     "idx_assets_parent": ("assets", ["parent_id"]),
-    "idx_components_asset": ("components", ["asset_id"]),
+    "idx_components_asset": ("legacy_components", ["asset_id"]),
     "idx_diagnosis_sessions_started": ("diagnosis_sessions", ["started_at"]),
     "idx_diagnosis_sessions_user": ("diagnosis_sessions", ["user_id"]),
     "idx_diagnosis_sessions_family": ("diagnosis_sessions", ["family_id"]),
@@ -229,6 +365,19 @@ EXPECTED_INDEXES = {
     "idx_diagnostics_updated_by": ("diagnostics", ["updated_by"]),
     "idx_diagnostics_history_diagnostic": ("diagnostics_history", ["diagnostic_id"]),
     "idx_diagnostics_history_user": ("diagnostics_history", ["changed_by"]),
+    # --- 0007 ---
+    "idx_components_station_line": ("components", ["station_id", "line_id"]),
+    "idx_model_variants_model": ("model_variants", ["model_id"]),
+    "idx_line_variants_variant": ("line_variants", ["variant_id"]),
+    "idx_problems_created_by": ("problems", ["created_by"]),
+    "idx_problems_updated_by": ("problems", ["updated_by"]),
+    "idx_problem_lines_line": ("problem_lines", ["line_id"]),
+    "idx_problem_components_problem_line": ("problem_components", ["problem_id", "line_id"]),
+    "idx_problem_components_component_line": ("problem_components", ["component_id", "line_id"]),
+    "idx_problem_models_model": ("problem_models", ["model_id"]),
+    "idx_problem_variants_variant": ("problem_variants", ["variant_id"]),
+    "idx_problems_history_problem": ("problems_history", ["problem_id"]),
+    "idx_problems_history_user": ("problems_history", ["changed_by"]),
 }
 EXPECTED_CHECKS = {
     ("users", "chk_users_role"),
@@ -239,6 +388,12 @@ EXPECTED_CHECKS = {
     ("diagnosis_sessions", "chk_diagnosis_sessions_confidence"),
     ("diagnostics", "chk_diagnostics_validation_status"),
     ("diagnostics_history", "chk_diagnostics_history_operation"),
+    # --- 0007 ---
+    ("stations", "chk_stations_position"),
+    ("problems", "chk_problems_validation_status"),
+    ("problem_causes", "chk_problem_causes_position"),
+    ("cause_solutions", "chk_cause_solutions_position"),
+    ("problems_history", "chk_problems_history_operation"),
 }
 # MySQL needs no CHECK here: the column is SMALLINT UNSIGNED.
 EXPECTED_SQLITE_ONLY_CHECKS = {("cycle_phases", "chk_cycle_phases_phase_number")}
@@ -658,6 +813,147 @@ def test_adopted_database_never_hands_out_a_deleted_id_again(legacy_engine: Engi
         connection.execute(INSERT_DIAGNOSTIC, COHERENT_DIAGNOSTICS[0])
         assert connection.execute(text("SELECT MAX(id) FROM users")).scalar_one() == last_user_id + 1
         assert connection.execute(text("SELECT MAX(id) FROM diagnostics")).scalar_one() == last_diagnostic_id + 1
+
+
+# --- 0007: registry and problems ----------------------------------------------------------
+
+
+def _insert(connection: Connection, sql: str, **values: Any) -> int:
+    """Runs an INSERT and returns the id of the new row."""
+    return int(connection.execute(text(sql), values).lastrowid)
+
+
+def _registry(connection: Connection) -> dict[str, int]:
+    """Two lines with a station ST01 each and a component R10 on each, plus an author and a problem.
+
+    Returns:
+        The ids, by name.
+    """
+    ids = {"user": _insert(connection, "INSERT INTO users (username, password_hash, role) VALUES ('esperto', 'x', 'expert')")}
+    for line in ("L01", "L02"):
+        ids[line] = _insert(connection, "INSERT INTO production_lines (code, name) VALUES (:code, :code)", code=line)
+        ids[f"{line}-ST01"] = _insert(
+            connection,
+            "INSERT INTO stations (line_id, code, name, position) VALUES (:line, 'ST01', 'Avvitatura', 10)",
+            line=ids[line],
+        )
+        ids[f"{line}-R10"] = _insert(
+            connection,
+            "INSERT INTO components (line_id, station_id, code, name) VALUES (:line, :station, 'R10', 'Robot')",
+            line=ids[line],
+            station=ids[f"{line}-ST01"],
+        )
+    ids["problem"] = _insert(
+        connection, "INSERT INTO problems (description, created_by) VALUES ('Il robot non posiziona il pezzo', :user)", user=ids["user"]
+    )
+    return ids
+
+
+def test_registry_codes_are_unique_within_a_line_only(new_engine: Engine) -> None:
+    with new_engine.connect() as connection:
+        ids = _registry(connection)  # ST01 and R10 exist on both lines: allowed
+
+        station = text("INSERT INTO stations (line_id, code, name, position) VALUES (:line, :code, 'Altra', 20)")
+        component = text("INSERT INTO components (line_id, station_id, code, name) VALUES (:line, :station, :code, 'Altro')")
+        assert _is_rejected(connection, station, {"line": ids["L01"], "code": "ST01"})
+        assert _is_rejected(connection, station, {"line": ids["L01"], "code": "st01"})  # case is ignored
+        assert _is_rejected(connection, component, {"line": ids["L01"], "station": ids["L01-ST01"], "code": "r10"})
+        assert _is_rejected(connection, text("INSERT INTO production_lines (code, name) VALUES ('l01', 'Doppia')"), {})
+
+
+def test_component_stays_on_a_station_of_its_own_line(new_engine: Engine) -> None:
+    with new_engine.connect() as connection:
+        ids = _registry(connection)
+
+        assert _is_rejected(
+            connection,
+            text("INSERT INTO components (line_id, station_id, code, name) VALUES (:line, :station, 'R99', 'Robot')"),
+            {"line": ids["L02"], "station": ids["L01-ST01"]},
+        )
+
+
+def test_component_can_be_flagged_only_with_its_line(new_engine: Engine) -> None:
+    flag_component = text("INSERT INTO problem_components (problem_id, line_id, component_id) VALUES (:problem, :line, :component)")
+    with new_engine.connect() as connection:
+        ids = _registry(connection)
+        values = {"problem": ids["problem"], "line": ids["L01"], "component": ids["L01-R10"]}
+
+        assert _is_rejected(connection, flag_component, values)  # line L01 not flagged
+        connection.execute(text("INSERT INTO problem_lines (problem_id, line_id) VALUES (:problem, :line)"), values)
+        # The component of L02 cannot be passed off as a component of L01.
+        assert _is_rejected(connection, flag_component, {**values, "component": ids["L02-R10"]})
+        assert not _is_rejected(connection, flag_component, values)
+
+
+def test_removing_a_line_flag_or_a_problem_removes_what_depends_on_it(new_engine: Engine) -> None:
+    with new_engine.connect() as connection:
+        ids = _registry(connection)
+        problem = {"problem": ids["problem"]}
+        cause = _insert(connection, "INSERT INTO problem_causes (problem_id, position, description) VALUES (:problem, 1, 'c')", **problem)
+        connection.execute(text("INSERT INTO cause_solutions (cause_id, position, description) VALUES (:cause, 1, 's')"), {"cause": cause})
+        connection.execute(text("INSERT INTO problem_lines (problem_id, line_id) VALUES (:problem, :line)"), {**problem, "line": ids["L01"]})
+        connection.execute(
+            text("INSERT INTO problem_components (problem_id, line_id, component_id) VALUES (:problem, :line, :component)"),
+            {**problem, "line": ids["L01"], "component": ids["L01-R10"]},
+        )
+
+        connection.execute(text("DELETE FROM problem_lines WHERE problem_id = :problem"), problem)
+        assert connection.execute(text("SELECT COUNT(*) FROM problem_components")).scalar_one() == 0
+
+        connection.execute(text("DELETE FROM problems WHERE id = :problem"), problem)
+        for table in ("problem_causes", "cause_solutions", "problem_lines"):
+            assert connection.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar_one() == 0
+
+
+def test_problem_values_outside_the_rules_are_rejected(new_engine: Engine) -> None:
+    with new_engine.connect() as connection:
+        ids = _registry(connection)
+
+        assert _is_rejected(
+            connection, text("INSERT INTO problems (description, validation_status, created_by) VALUES ('p', 'ok', :user)"), {"user": ids["user"]}
+        )
+        assert _is_rejected(
+            connection,
+            text("INSERT INTO problem_causes (problem_id, position, description) VALUES (:problem, 0, 'c')"),
+            {"problem": ids["problem"]},
+        )
+        assert _is_rejected(
+            connection,
+            text("INSERT INTO stations (line_id, code, name, position) VALUES (:line, 'ST09', 's', -1)"),
+            {"line": ids["L01"]},
+        )
+
+
+def test_new_database_has_no_plant_until_the_installation(new_engine: Engine) -> None:
+    with new_engine.connect() as connection:
+        assert connection.execute(text("SELECT COUNT(*) FROM plant")).scalar_one() == 0
+
+
+def test_database_of_version_2_1_keeps_plant_and_old_rows(settings: Settings, empty_engine: Engine) -> None:
+    upgrade_database(empty_engine, revision="0006_users_active")
+    with empty_engine.begin() as connection:
+        user = _insert(connection, "INSERT INTO users (username, password_hash, role) VALUES ('esperto', 'x', 'expert')")
+        plant = _insert(connection, "INSERT INTO assets (asset_type, code, name) VALUES ('plant', 'STAB1', 'Stabilimento Nord')")
+        line = _insert(connection, "INSERT INTO assets (parent_id, asset_type, code, name) VALUES (:p, 'line', 'L1', 'Linea 1')", p=plant)
+        component = _insert(connection, "INSERT INTO components (asset_id, code, name) VALUES (:line, 'C1', 'Pinza')", line=line)
+        _insert(
+            connection,
+            "INSERT INTO diagnostics (symptom_description, affected_component, probable_cause, recommended_solution, "
+            "created_by, component_id) VALUES ('s', 'c', 'p', 'r', :user, :component)",
+            user=user,
+            component=component,
+        )
+
+    upgrade_database(empty_engine)
+
+    with empty_engine.connect() as connection:
+        assert connection.execute(text("SELECT code, name FROM plant")).all() == [("STAB1", "Stabilimento Nord")]
+        assert connection.execute(text("SELECT id, code FROM legacy_components")).all() == [(component, "C1")]
+        assert connection.execute(text("SELECT component_id FROM diagnostics")).scalar_one() == component
+        # The old line is not carried over: the new registry starts empty.
+        assert connection.execute(text("SELECT COUNT(*) FROM production_lines")).scalar_one() == 0
+        if settings.db_backend == "sqlite":
+            assert connection.execute(text("PRAGMA foreign_key_check")).all() == []
 
 
 # --- Databases that are refused -----------------------------------------------------------

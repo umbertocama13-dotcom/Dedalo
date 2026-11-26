@@ -148,7 +148,7 @@ def test_component_code_links_the_row_ignoring_case(db_connection: Connection, r
 
 
 def test_unknown_or_deactivated_component_code_is_a_row_error(db_connection: Connection, run: Callable[..., Any]) -> None:
-    db_connection.execute(text("UPDATE components SET is_active = 0 WHERE id = 4"))
+    db_connection.execute(text("UPDATE legacy_components SET is_active = 0 WHERE id = 4"))
 
     report = run(csv_file(NEW_GENERIC + ";NON-ESISTE", NEW_IN_PHASE + ";SENS-IND"), dry_run=True)
 

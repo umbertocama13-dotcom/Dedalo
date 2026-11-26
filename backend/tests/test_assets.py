@@ -52,7 +52,7 @@ def candidate_ids(connection: Connection, **context: Any) -> set[int]:
 @pytest.fixture
 def no_installation(db_connection: Connection) -> Connection:
     """The test database without any plant registry, as an install created before 1.2."""
-    db_connection.execute(text("DELETE FROM components"))
+    db_connection.execute(text("DELETE FROM legacy_components"))
     db_connection.execute(text("UPDATE assets SET parent_id = NULL"))
     db_connection.execute(text("DELETE FROM assets"))
     return db_connection
