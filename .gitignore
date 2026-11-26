@@ -56,3 +56,10 @@ calibrazione/
 
 # Manual database backups (contain real data)
 dedalo-backup-*.sql
+
+# Linux packages built by packaging/linux/build.sh
+packaging/linux/output/
+packaging/linux/dist/
+
+# Personal notes of the supplier (not part of the project)
+NOTE_PACCHETTO_LINUX.md

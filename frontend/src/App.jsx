@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import LoginWarning from "./components/LoginWarning.jsx";
+import AboutPage from "./pages/AboutPage.jsx";
 import AssetsPage from "./pages/AssetsPage.jsx";
 import CatalogPage from "./pages/CatalogPage.jsx";
 import ChatPage from "./pages/ChatPage.jsx";
@@ -102,6 +103,7 @@ export default function App() {
         <Route path="/assets" element={expertOnly(<AssetsPage user={user} onLogout={handleLogout} />)} />
         <Route path="/catalog" element={expertOnly(<CatalogPage user={user} onLogout={handleLogout} />)} />
         <Route path="/reports" element={expertOnly(<ReportPage user={user} onLogout={handleLogout} />)} />
+        <Route path="/about" element={user ? <AboutPage user={user} onLogout={handleLogout} /> : <Navigate to="/login" replace />} />
         <Route
           path="/password"
           element={user ? <PasswordPage user={user} onLogout={handleLogout} /> : <Navigate to="/login" replace />}

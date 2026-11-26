@@ -19,6 +19,7 @@ Stato al 16/09/2026: **v2 completa** e **app desktop per Windows costruita**. Ba
   - [1.6 Utenti, catalogo e installazione server](#16-utenti-catalogo-e-installazione-server)
   - [1.4 Report](#14-report)
   - [1.7 Calibrazione e 1.8 Caricamento assistito](#17-calibrazione-e-18-caricamento-assistito)
+  - [Pacchetto Linux e aggiornamenti da file](#pacchetto-linux-e-aggiornamenti-da-file)
 - [Parte 0 — App desktop per Windows](#parte-0--app-desktop-per-windows)
 
 - [Parte 1 — v2: ricerca semantica, conversazione, interfaccia esperto, CSV](#parte-1--v2)
@@ -263,6 +264,50 @@ L'export metteva le virgolette solo alle celle con il separatore `;` o un a capo
 
 - **Nessun indicatore di avanzamento** per l'anteprima dei file grandi, a differenza di quanto chiedeva il piano. Il controllo avviene in un'unica richiesta: un avanzamento reale richiederebbe un lavoro in background con interrogazioni periodiche (più tabelle o stato in memoria). Su 5000 righe (il massimo) il calcolo degli embedding richiede qualche decina di secondi su CPU; l'interfaccia mostra il pulsante in attesa.
 - Con molte righe il confronto è quadratico (ogni riga con tutte le altre): ancora rapido a 5000 righe con numpy, ma da rivedere se il limite crescesse.
+
+## Pacchetto Linux e aggiornamenti da file
+
+Richiesta: un applicativo Linux, e un modo perché il cliente installi da solo gli aggiornamenti inviati dal fornitore. Scelte tue: app desktop per un PC, formato `.deb`, aggiornamento da file, apertura nel browser, firma digitale, Ubuntu 24.04+/Mint 22+.
+
+### Il pacchetto (`packaging/linux/`)
+
+- **PyInstaller + `dpkg-deb`**, specchio del pacchetto Windows. Il programma è in `/opt/dedalo`, il comando `dedalo` in `/usr/bin`, voce di menu, icona e policy polkit. `build.sh` ripete i passi di `build.ps1`.
+- **Due pacchetti**: `dedalo` (48 MB) e `dedalo-modello` (392 MB, `Architecture: all`). Il modello cambia quasi mai: un aggiornamento non lo rispedisce. `dedalo` dipende da `dedalo-modello`, e `paths.model_dir` lo cerca in `/usr/share/dedalo-modello` quando non è incluso nel programma.
+- **Si apre nel browser, non in una finestra.** *Scartata la finestra nativa*: pywebview su Linux usa GTK/WebKit **del sistema** tramite l'interprete Python di sistema, e un programma PyInstaller ha il proprio interprete: non può importare `gi`. Avrebbe richiesto di abbandonare PyInstaller per un ambiente Python di sistema (più fragile tra versioni di distribuzione). Conseguenze gestite: il pulsante **Chiudi Dedalo** (chiudere la scheda non ferma il server), e un **secondo avvio** riapre il browser su quello già acceso (l'indirizzo è nel file `dedalo.url` accanto ai dati) invece di dire "già aperto".
+- **Compatibilità**: costruito su Mint 22.3 (glibc 2.39), il pacchetto dichiara `libc6 (>= 2.39)`: funziona su Ubuntu 24.04+ e Mint 22+. Non su sistemi più vecchi.
+
+### Aggiornamento da file
+
+Flusso: il cliente sceglie `.deb` e `.sig` in *Informazioni → Aggiorna da file* → l'app li controlla subito (per rispondere in fretta) → `pkexec` chiede la password di amministratore → il comando `dedalo --install-update`, **eseguito come root**, rifà i controlli e installa con `apt`. Quel comando è l'unico punto di cui ci si fida, non l'app che lo lancia.
+
+- **Firma Ed25519** (`cryptography`): chiave privata dal fornitore (mai nel repository, `update_keys.py keygen` rifiuta di scriverla lì), chiave pubblica dentro il programma. Si firma l'impronta **SHA-256** del file letta a blocchi, con un'etichetta (`dedalo-update-v1`): la libreria firma un messaggio intero in memoria e un pacchetto può pesare centinaia di MB. *Scartato il solo controllo SHA-256*: chi sostituisce il file ricalcola l'impronta, quindi non protegge da un file messo apposta. Con un `.deb` installato come root la firma è l'unica difesa.
+- **Il comando root lavora su una copia** del file in una cartella `0700` di `/var/tmp`: se verificasse il file dell'utente e poi installasse quello, l'utente potrebbe sostituirlo tra i due passaggi (TOCTOU).
+- **Non scrive in percorsi scelti dall'utente** (un processo root che scrive dove vuole l'utente permetterebbe di sovrascrivere file di sistema): lo stato va in `/var/lib/dedalo/update-status.json`, leggibile da tutti.
+- **L'app da fermare la trova il comando stesso** (processi che eseguono `/opt/dedalo/dedalo`, dello stesso utente di `PKEXEC_UID`), non da un numero di processo passato dal chiamante: altrimenti si poteva far terminare qualsiasi processo.
+- **Controlli sul pacchetto**: nome `dedalo`, architettura `amd64`/`all`, versione **maggiore** di quella installata (confronto numerico: 2.10 > 2.9). Niente `--allow-downgrades`.
+- **Rete di sicurezza lato dati** (`db_migrations.DatabaseTooNewError`): le migrazioni non si annullano. Se un `.deb` più vecchio viene installato a mano sopra uno più nuovo, il programma **si rifiuta di partire senza toccare il database**, con un messaggio chiaro. Il database e la copia di sicurezza automatica prima di migrare c'erano già.
+- **La versione** è scritta in un solo posto (`backend/app/version.py`) e letta da pacchetto, API (`/about`), documentazione e interfaccia.
+- **I dati non si toccano mai**: stanno in `~/.local/share/dedalo`, fuori dal pacchetto; la rimozione del pacchetto li lascia (verificato).
+
+### Verificato davvero
+
+In un container **Ubuntu 24.04** (Docker), installando i due `.deb` con `apt`: file e voce di menu presenti, modello separato e non duplicato, avvio, `/about`, frontend servito, secondo avvio senza errore, **chiusura da API**, dati nella cartella utente, e per il comando root: firma sbagliata rifiutata, versione più vecchia rifiutata anche se firmata, versione uguale rifiutata, **app in esecuzione non toccata dai rifiuti e fermata dall'installazione valida**, versione passata a 2.2.0 secondo `dpkg`, rifiuto senza root, dati intatti dopo l'aggiornamento e dopo la rimozione. In più 15 test unitari (`tests/test_updater.py`) sui pacchetti veri costruiti con `dpkg-deb`.
+
+**Tentativo che non ha funzionato / errori trovati dalla prova**
+- I controlli sul processo in esecuzione, scritti con `pgrep -f`, **non potevano fallire**: il programma lanciato dal link `/usr/bin/dedalo` ha come nome di processo `dedalo`, non il percorso completo, quindi il test passava a vuoto. Riscritti con lo stato del processo (`ps`), escludendo gli zombie, e con un controllo che l'app *sia* in esecuzione prima di aspettarsi che venga fermata.
+- Il file di stato scriveva le lettere accentate come `\u00e8`: ora è leggibile (`ensure_ascii=False`, test dedicato).
+- `pkexec` finisce tra le dipendenze installate perché è nei *Recommends*: l'aggiornamento da file risulta quindi disponibile. È voluto.
+
+### Limiti e cose NON verificate
+
+- **La finestra della password (`pkexec`/polkit) e il file di policy** non sono provati: serve un desktop vero. La policy è XML scritto a mano. Da provare una volta su un PC Linux con interfaccia grafica prima di consegnare.
+- Dopo l'installazione **Dedalo non si riapre da solo**: il cliente lo riapre dall'icona. Riaprirlo dal comando root richiederebbe di ricreare l'ambiente grafico dell'utente (DISPLAY, sessione), fragile e non verificabile qui.
+- Se l'installazione fallisce **dopo** aver fermato l'app, il cliente trova Dedalo chiuso; il motivo è in *Informazioni* alla riapertura (stato `error`). Il pacchetto precedente resta installato (`apt` non lo rimuove se il nuovo non si installa).
+- **Il pacchetto provato è stato costruito prima** della correzione del testo di stato; la differenza è coperta dal test unitario, ma il `.deb` in `packaging/linux/output/` va ricostruito prima di consegnarlo.
+- **La chiave di firma vera non esiste ancora**: la prova ha usato una chiave usa-e-getta. Va creata sul computer del fornitore (`update_keys.py keygen`) e **la privata conservata con una copia**: persa quella, nessuna copia già installata accetta più aggiornamenti.
+- Il file `.sig` va inviato insieme al `.deb`: due file da non separare.
+- Un cliente senza `pkexec` (o senza amministratore) deve usare `sudo apt install ./dedalo_….deb` a mano, senza il controllo della firma.
+- Non coperti: Ubuntu < 24.04, altre architetture (ARM), AppImage/Flatpak.
 
 ---
 

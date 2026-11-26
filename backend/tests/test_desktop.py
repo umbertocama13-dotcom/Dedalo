@@ -19,6 +19,7 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 
+from app.db_migrations import DatabaseTooNewError
 from desktop.database import DatabaseUpgradeError, prepare_database
 from desktop.instance_lock import InstanceLock
 from desktop.launcher import find_free_port, start_server, stop_server, wait_until_ready
@@ -173,6 +174,61 @@ def test_failed_upgrade_keeps_the_backup_and_names_it_in_the_error(paths: Deskto
     assert str(backup) in str(raised.value)
     assert backup.read_bytes() == original
     assert current_revision(paths.database_file) is None
+
+
+def test_a_database_newer_than_the_program_is_refused_and_left_untouched(paths: DesktopPaths) -> None:
+    ensure_env_file(paths.env_file)
+    settings = load_settings(paths)
+    prepare_database(paths, settings)
+    with sqlite3.connect(paths.database_file) as connection:
+        connection.execute("UPDATE alembic_version SET version_num = '9999_future'")
+    connection.close()
+    original = paths.database_file.read_bytes()
+
+    with pytest.raises(DatabaseTooNewError, match="più recente"):
+        prepare_database(paths, settings)
+
+    assert paths.database_file.read_bytes() == original
+    assert backups(paths) == []
+
+
+def test_a_second_start_reopens_the_running_copy_instead_of_failing(
+    paths: DesktopPaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from desktop import launcher
+
+    opened: list[str] = []
+    monkeypatch.setattr(launcher.webbrowser, "open", opened.append)
+    paths.data.mkdir(parents=True)
+
+    # Nothing running: no address on file.
+    assert launcher._open_running_instance(paths) is False
+
+    # A copy that answers on its address: the browser is pointed at it.
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import threading
+
+    class About(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), About)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}/"
+    paths.url_file.write_text(url, encoding="utf-8")
+    try:
+        assert launcher._open_running_instance(paths) is True
+        assert opened == [url]
+    finally:
+        server.shutdown()
+
+    # A stale address (the app crashed): not reopened, so the caller can say what happened.
+    assert launcher._open_running_instance(paths) is False
 
 
 def build_legacy_database(database_file: Path) -> None:

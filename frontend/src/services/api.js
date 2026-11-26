@@ -137,6 +137,29 @@ export function runSetup({ username, password, loadSampleDiagnostics, installati
   });
 }
 
+/** Version of the program and which desktop functions exist: { version, can_shutdown, can_update }. */
+export function getAbout() {
+  return request("/about");
+}
+
+/** Stops the program (desktop app in the browser). */
+export function shutdownApp() {
+  return request("/app/shutdown", { method: "POST" });
+}
+
+/** Sends the signed update (.deb + signature); resolves to { version } once accepted. */
+export function startUpdate(packageFile, signatureFile) {
+  const formData = new FormData();
+  formData.append("package", packageFile);
+  formData.append("signature", signatureFile);
+  return request("/app/update", { method: "POST", formData });
+}
+
+/** Progress of the last update: { state: "idle" | "verifying" | "installing" | "done" | "error", message }. */
+export function getUpdateStatus() {
+  return request("/app/update/status");
+}
+
 /** Plant and line of the installation: { configured, plant, line }. */
 export function getInstallation() {
   return request("/installation");

@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 MODEL_FOLDER = "sentence-bert-base-italian-xxl-uncased"
+# Where the dedalo-modello package puts the model.
+SYSTEM_MODEL_DIR = Path("/usr/share/dedalo-modello")
 
 
 @dataclass(frozen=True)
@@ -54,8 +56,22 @@ class DesktopPaths:
         return self.resources / "frontend" / "dist"
 
     @property
+    def update_public_key(self) -> Path:
+        # Public half of the key that signs the updates; absent in development, and then
+        # the update from file is not offered.
+        return self.resources / "update_public_key.txt"
+
+    @property
+    def url_file(self) -> Path:
+        return self.data / "dedalo.url"
+
+    @property
     def model_dir(self) -> Path:
-        return self.resources / "backend" / "models" / MODEL_FOLDER
+        bundled = self.resources / "backend" / "models" / MODEL_FOLDER
+        # On Linux the model is a package of its own (dedalo-modello): it weighs ~420 MB and
+        # almost never changes, so an update of the program does not have to carry it.
+        system = SYSTEM_MODEL_DIR / MODEL_FOLDER
+        return system if system.exists() and not bundled.exists() else bundled
 
 
 def resource_dir() -> Path:

@@ -22,6 +22,8 @@ from alembic import command
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from alembic.script.revision import RevisionError
+from alembic.util import CommandError
 from sqlalchemy import Connection, Engine, inspect
 
 logger = logging.getLogger(__name__)
@@ -58,6 +60,14 @@ class UnsupportedDatabaseError(RuntimeError):
     """The database is in a state the migrations cannot start from, or end in a broken one."""
 
 
+class DatabaseTooNewError(UnsupportedDatabaseError):
+    """The database was migrated by a newer version of Dedalo than the one running.
+
+    Happens after installing an older package over a newer one. Nothing is changed: the
+    program refuses to start instead of working on a schema it does not know.
+    """
+
+
 def upgrade_database(engine: Engine, revision: str = "head", migrations_dir: Path = MIGRATIONS_DIR) -> None:
     """Upgrades the database behind ``engine`` to ``revision``, adopting a legacy v2 database.
 
@@ -74,6 +84,7 @@ def upgrade_database(engine: Engine, revision: str = "head", migrations_dir: Pat
             somewhere else than backend/migrations (packaged desktop app).
 
     Raises:
+        DatabaseTooNewError: If the database was migrated by a newer version of Dedalo.
         UnsupportedDatabaseError: If the database holds v1 tables, only part of the v2 tables or
             v2 tables with unexpected columns, or if SQLite reports broken foreign keys after
             the migrations. Nothing is changed in these cases.
@@ -85,6 +96,7 @@ def upgrade_database(engine: Engine, revision: str = "head", migrations_dir: Pat
     with migration_connection(engine) as connection:
         # migrations/env.py runs the migrations on this connection instead of opening its own.
         config.attributes["connection"] = connection
+        _ensure_known_revision(ScriptDirectory(str(migrations_dir)), MigrationContext.configure(connection).get_current_revision())
         if _is_legacy_v2(connection):
             command.stamp(config, BASELINE_REVISION)
             logger.info("Database created before the migrations: adopted at revision %s", BASELINE_REVISION)
@@ -105,9 +117,11 @@ def needs_upgrade(engine: Engine, revision: str = "head", migrations_dir: Path =
     Returns:
         True for an empty or legacy database and for one behind ``revision``.
     """
-    target = ScriptDirectory(str(migrations_dir)).get_revision(revision)
+    scripts = ScriptDirectory(str(migrations_dir))
+    target = scripts.get_revision(revision)
     with engine.connect() as connection:
         current = MigrationContext.configure(connection).get_current_revision()
+    _ensure_known_revision(scripts, current)
     return target is None or current != target.revision
 
 
@@ -206,6 +220,27 @@ def _restore_sqlite_id_counters(connection: Connection, counters: dict[str, int]
             # An emptied table has no row in sqlite_sequence at all: delete + insert covers both cases.
             connection.exec_driver_sql("DELETE FROM sqlite_sequence WHERE name = ?", (name,))
             connection.exec_driver_sql("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", (name, seq))
+
+
+def _ensure_known_revision(scripts: ScriptDirectory, current: str | None) -> None:
+    """Refuses a database whose revision this version of the program does not have.
+
+    Args:
+        scripts: The migrations of the running program.
+        current: Revision stored in the database, or None for a new or legacy one.
+
+    Raises:
+        DatabaseTooNewError: If the revision is unknown, i.e. newer than the program.
+    """
+    if current is None:
+        return
+    try:
+        scripts.get_revision(current)
+    except (CommandError, RevisionError):
+        raise DatabaseTooNewError(
+            f"i dati sono stati aggiornati da una versione di Dedalo più recente di questa (schema {current}). "
+            "Installa la versione più recente: i dati non sono stati modificati."
+        ) from None
 
 
 def _is_legacy_v2(connection: Connection) -> bool:

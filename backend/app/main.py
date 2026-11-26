@@ -13,10 +13,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import Settings, get_settings
 from app.db import create_db_engine
+from app.desktop_controls import DesktopControls
 from app.logging_config import configure_logging
 from app.repositories import diagnostics_repository
-from app.routes import assets, auth, catalog, diagnosis, knowledge_base, reports, setup, users
+from app.routes import assets, auth, catalog, diagnosis, knowledge_base, reports, setup, system, users
 from app.services import installation_service
+from app.version import __version__
 from app.services.login_attempts import LoginAttemptTracker
 from app.services.ai.factory import get_ai_provider
 from app.services.embeddings.base import Embedder
@@ -32,6 +34,7 @@ def create_app(
     database_name: str | None = None,
     embedder: Embedder | None = None,
     static_dir: Path | None = None,
+    desktop_controls: DesktopControls | None = None,
 ) -> FastAPI:
     """Builds and configures the FastAPI application.
 
@@ -45,6 +48,8 @@ def create_app(
             Tests pass a lightweight fake instead of loading the model.
         static_dir: Folder with the built React app (``npm run build``). When given, the
             backend also serves the frontend from the same address (desktop app).
+        desktop_controls: Quit and update-from-file actions of the desktop app; None on a
+            server install (the system routes then answer 404).
 
     Returns:
         The configured application.
@@ -67,7 +72,7 @@ def create_app(
         yield
         app.state.engine.dispose()
 
-    app = FastAPI(title="Dedalo", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="Dedalo", version=__version__, lifespan=lifespan)
     app.state.settings = settings
     # The engine connects lazily, so creating it here opens no connection yet.
     app.state.engine = create_db_engine(settings, database_name)
@@ -80,6 +85,7 @@ def create_app(
     )
     app.state.ai_provider = ai_provider
     app.state.login_attempts = LoginAttemptTracker(settings.login_warn_threshold)
+    app.state.desktop_controls = desktop_controls
 
     app.add_middleware(
         CORSMiddleware,
@@ -99,6 +105,7 @@ def create_app(
         knowledge_base.router,
         reports.router,
         setup.router,
+        system.router,
         users.router,
     )
     for router in routers:

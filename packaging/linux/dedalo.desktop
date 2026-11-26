@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Dedalo
+GenericName=Assistente di troubleshooting
+Comment=Ricerca guasti guidata per le linee produttive
+Exec=/opt/dedalo/dedalo
+Icon=dedalo
+Terminal=false
+Categories=Office;Utility;
+StartupNotify=false

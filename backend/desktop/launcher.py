@@ -4,24 +4,34 @@ Starts the backend on a free port of 127.0.0.1 in a background thread and opens 
 native window (pywebview, Edge WebView2 on Windows) on it. Closing the window stops
 the server. With --browser the default browser is used instead of the window, to try
 the app on a system without WebView2.
+
+On Linux the browser is always used: a native window would need the GTK/WebKit libraries of
+the system, which cannot be bundled with the program. There the app also offers "Chiudi
+Dedalo" (closing the tab does not stop the server) and, from the .deb package, the update
+from a signed file.
 """
 
 import argparse
 import html
 import logging
+import shutil
 import socket
 import sys
 import threading
 import time
+import urllib.request
 import webbrowser
 from pathlib import Path
 
 import uvicorn
 
+from app.desktop_controls import DesktopControls
 from app.main import create_app
 from app.services.embeddings.base import Embedder
+from app.version import __version__
 from desktop.database import prepare_database
 from desktop.instance_lock import InstanceLock
+from desktop import updater
 from desktop.paths import DesktopPaths, get_paths
 from desktop.user_config import ensure_env_file, load_settings
 
@@ -44,30 +54,41 @@ def main(argv: list[str] | None = None) -> int:
     """
     parser = argparse.ArgumentParser(prog="dedalo", description="Dedalo desktop app")
     parser.add_argument("--browser", action="store_true", help="open the default browser instead of the app window")
+    # Used by the app itself through polkit, as administrator: not meant to be typed.
+    parser.add_argument("--install-update", nargs=2, metavar=("DEB", "SIGNATURE"), help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     paths = get_paths()
+    if args.install_update:
+        return _run_install_update(paths, Path(args.install_update[0]), Path(args.install_update[1]))
     _redirect_missing_console(paths.log_file)
 
     lock = InstanceLock(paths.lock_file)
     if not lock.acquire():
+        # Already running: show it again instead of complaining (the tab may have been closed).
+        if _open_running_instance(paths):
+            return 0
         _show_message("Dedalo è già aperto su questo computer.")
         return 1
     try:
         ensure_env_file(paths.env_file)
-        if args.browser:
+        if args.browser or sys.platform != "win32":
             return _run_in_browser(paths)
         return _run_in_window(paths)
     finally:
         lock.release()
 
 
-def start_server(paths: DesktopPaths, embedder: Embedder | None = None) -> tuple[uvicorn.Server, threading.Thread, str]:
+def start_server(
+    paths: DesktopPaths, embedder: Embedder | None = None, in_browser: bool = False
+) -> tuple[uvicorn.Server, threading.Thread, str]:
     """Prepares the database and starts the backend in a daemon thread.
 
     Args:
         paths: Paths of the installation.
         embedder: Optional embedder; tests pass a fake instead of the ONNX model.
+        in_browser: True when the app is used in the browser: the interface then offers
+            "Chiudi Dedalo", because closing the tab does not stop the server.
 
     Returns:
         The server, its thread and the URL of the app.
@@ -76,13 +97,99 @@ def start_server(paths: DesktopPaths, embedder: Embedder | None = None) -> tuple
     settings = load_settings(paths, port)
     if prepare_database(paths, settings):
         logger.info("Created a new database in %s", paths.database_file)
-    app = create_app(settings, embedder=embedder, static_dir=paths.frontend_dist)
+    # The server does not exist yet when the controls are built: they reach it through this box.
+    running: dict[str, uvicorn.Server] = {}
+    controls = _build_controls(paths, running, in_browser)
+    app = create_app(settings, embedder=embedder, static_dir=paths.frontend_dist, desktop_controls=controls)
 
     # log_config=None keeps the logging configured by create_app() instead of uvicorn's own.
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_config=None))
+    running["server"] = server
     thread = threading.Thread(target=server.run, name="dedalo-server", daemon=True)
     thread.start()
     return server, thread, f"http://127.0.0.1:{port}/"
+
+
+def _build_controls(paths: DesktopPaths, running: dict[str, uvicorn.Server], in_browser: bool) -> DesktopControls:
+    """Builds the actions the interface of the desktop app can use.
+
+    Args:
+        paths: Paths of the installation.
+        running: Box that will hold the server once it is created.
+        in_browser: Whether the app is used in the browser (then it can quit by itself).
+
+    Returns:
+        The controls; ``start_update`` is None unless this is the installed Linux package.
+    """
+
+    def shutdown() -> None:
+        running["server"].should_exit = True
+
+    def begin_update(package: Path, signature: Path) -> str:
+        try:
+            version = updater.check_update(
+                package, signature, __version__, paths.update_public_key.read_text(encoding="utf-8").strip()
+            )
+        except updater.UpdateRejected as rejection:
+            raise ValueError(str(rejection)) from rejection
+        updater.start_update(package, signature)
+        return version
+
+    return DesktopControls(
+        request_shutdown=shutdown if in_browser else None,
+        start_update=begin_update if _updates_available(paths) else None,
+        update_status=updater.read_status,
+        updates_dir=paths.data / "updates",
+    )
+
+
+def _updates_available(paths: DesktopPaths) -> bool:
+    """True only for the installed Linux package: needs polkit and the supplier's public key."""
+    return (
+        sys.platform.startswith("linux")
+        and getattr(sys, "frozen", False)
+        and shutil.which("pkexec") is not None
+        and paths.update_public_key.is_file()
+    )
+
+
+def _run_install_update(paths: DesktopPaths, package: Path, signature: Path) -> int:
+    """Runs the installation of an update (as administrator, started through pkexec).
+
+    Args:
+        paths: Paths of the installation (for the public key).
+        package: The .deb chosen by the customer.
+        signature: Its signature file.
+
+    Returns:
+        The exit code of ``updater.install_update``.
+    """
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    try:
+        public_key = paths.update_public_key.read_text(encoding="utf-8").strip()
+        return updater.install_update(package, signature, public_key)
+    except (PermissionError, OSError) as error:
+        print(f"Aggiornamento non eseguito: {error}", file=sys.stderr)
+        return 1
+
+
+def _open_running_instance(paths: DesktopPaths) -> bool:
+    """Opens the browser on the copy of Dedalo that is already running.
+
+    Args:
+        paths: Paths of the installation (the running copy wrote its address in a file).
+
+    Returns:
+        True if the running copy answered and the browser was opened.
+    """
+    try:
+        url = paths.url_file.read_text(encoding="utf-8").strip()
+        with urllib.request.urlopen(f"{url}about", timeout=3):
+            pass
+    except (OSError, ValueError):
+        return False
+    webbrowser.open(url)
+    return True
 
 
 def wait_until_ready(server: uvicorn.Server, thread: threading.Thread, timeout: float) -> bool:
@@ -158,10 +265,11 @@ def _run_in_window(paths: DesktopPaths) -> int:
 
 def _run_in_browser(paths: DesktopPaths) -> int:
     """Serves the app and opens it in the default browser until Ctrl+C."""
-    server, thread, url = start_server(paths)
+    server, thread, url = start_server(paths, in_browser=True)
     if not wait_until_ready(server, thread, STARTUP_TIMEOUT_SECONDS):
         print(f"Dedalo could not start: see {paths.log_file}", file=sys.stderr, flush=True)
         return 1
+    paths.url_file.write_text(url, encoding="utf-8")
     # flush: when the output goes to a pipe or a file it is buffered, and whoever waits for
     # this line (a script, a log reader) would not see it until the app exits.
     print(f"Dedalo is running at {url} (data in {paths.data}). Press Ctrl+C to stop.", flush=True)
@@ -171,6 +279,8 @@ def _run_in_browser(paths: DesktopPaths) -> int:
             thread.join(timeout=0.5)
     except KeyboardInterrupt:
         stop_server(server, thread)
+    finally:
+        paths.url_file.unlink(missing_ok=True)
     return 0
 
 

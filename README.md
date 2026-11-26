@@ -55,6 +55,7 @@ Le tappe tecniche già individuate per arrivarci sono in **[workflow_sviluppo.md
 - [Guida al CSV per l'esperto](#guida-al-csv-per-lesperto)
 - [Installazione server](#installazione-server)
 - [App desktop per Windows](#app-desktop-per-windows)
+- [App desktop per Linux](#app-desktop-per-linux)
 - [Configurazione](#configurazione)
 - [Assistente AI (opzionale)](#assistente-ai-opzionale)
 - [API](#api)
@@ -468,6 +469,39 @@ DEDALO_DATA_DIR=/tmp/dedalo-prova .venv/bin/python -m desktop --browser
 ```
 
 Il venv di export è separato perché `optimum-onnx` richiede una versione di `transformers` incompatibile con quella di sviluppo. `--browser` apre l'app nel browser invece della finestra; `DEDALO_DATA_DIR` usa una cartella dati di prova.
+
+## App desktop per Linux
+
+La stessa app del PC singolo (SQLite locale, nessun server), come pacchetto `.deb` per **Ubuntu 24.04+, Linux Mint 22+ e Debian recenti**. Si apre nel **browser predefinito** (non ha una finestra propria: le librerie grafiche del sistema non si possono includere nel programma). Come si costruisce e come si inviano gli aggiornamenti: [packaging/linux/BUILD.md](packaging/linux/BUILD.md).
+
+### Installazione
+
+Con i due file `dedalo-modello_1.0.0_all.deb` e `dedalo_<versione>_amd64.deb` nella stessa cartella:
+
+```bash
+sudo apt install ./dedalo-modello_1.0.0_all.deb ./dedalo_2.1.0_amd64.deb
+```
+
+L'icona **Dedalo** compare nel menu delle applicazioni. Il modello (circa 420 MB) è un pacchetto a parte perché cambia quasi mai: **un aggiornamento non lo include**.
+
+### Uso
+
+- **Avvio**: l'icona (o `dedalo` da terminale). Dedalo parte e apre il browser su un indirizzo locale (`http://127.0.0.1:<porta>`). Se lo riavvii mentre è già acceso, riapre quello già in funzione.
+- **Chiusura**: chiudere la scheda **non** ferma Dedalo. Usa **Informazioni → Chiudi Dedalo**.
+- **Dati**: `~/.local/share/dedalo` (database, configurazione in `dedalo.env`, log in `logs/`). **Installare, aggiornare o rimuovere il programma non li tocca mai.** Backup: con Dedalo chiuso, copia `dedalo.db`.
+
+### Aggiornamento
+
+Il fornitore invia **due file**: `dedalo_<versione>_amd64.deb` e `dedalo_<versione>_amd64.deb.sig` (la firma).
+
+1. In Dedalo, **Informazioni → Aggiorna da file** (solo esperti): scegli i due file e premi **Installa l'aggiornamento**.
+2. Dedalo controlla la **firma**: un file danneggiato, o non inviato dal fornitore, viene rifiutato senza installare nulla. Rifiuta anche una versione uguale o più vecchia di quella installata.
+3. Il sistema chiede la **password di amministratore**. Se annulli, non succede nulla.
+4. Dedalo si chiude e il pacchetto viene installato (circa un minuto). Riaprilo dall'icona: al primo avvio aggiorna da solo i dati, dopo aver fatto una **copia di sicurezza** del database (`dedalo.db.bak-<data>-<ora>`, nella cartella dei dati).
+
+Da terminale, in alternativa: `sudo apt install ./dedalo_<nuova-versione>_amd64.deb` (senza il controllo della firma: usalo solo con file di cui ti fidi).
+
+Se dopo un aggiornamento qualcosa non va, il database di prima è nella copia di sicurezza. **Non reinstallare una versione più vecchia sopra una più nuova**: Dedalo si rifiuta di avviarsi ("i dati sono stati aggiornati da una versione più recente") senza modificare i dati.
 
 ## Configurazione
 

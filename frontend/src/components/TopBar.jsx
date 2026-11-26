@@ -21,7 +21,8 @@ export default function TopBar({ user, onLogout }) {
         {user.role === "expert" && <NavLink to="/users">Utenti</NavLink>}
       </nav>
       <span className="user">
-        {user.username} ({ROLE_LABELS[user.role] ?? user.role}) · <NavLink to="/password">Password</NavLink>
+        {user.username} ({ROLE_LABELS[user.role] ?? user.role}) · <NavLink to="/password">Password</NavLink> ·{" "}
+        <NavLink to="/about">Informazioni</NavLink>
       </span>
       <button type="button" className="secondary" onClick={onLogout}>
         Esci
