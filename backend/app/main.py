@@ -16,7 +16,7 @@ from app.db import create_db_engine
 from app.desktop_controls import DesktopControls
 from app.logging_config import configure_logging
 from app.repositories import diagnostics_repository
-from app.routes import assets, auth, catalog, diagnosis, knowledge_base, reports, setup, system, users
+from app.routes import assets, auth, catalog, diagnosis, knowledge_base, registry, reports, setup, system, users
 from app.services import installation_service
 from app.version import __version__
 from app.services.login_attempts import LoginAttemptTracker
@@ -103,6 +103,7 @@ def create_app(
         catalog.router,
         diagnosis.router,
         knowledge_base.router,
+        registry.router,
         reports.router,
         setup.router,
         system.router,
