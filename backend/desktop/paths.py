@@ -52,6 +52,14 @@ class DesktopPaths:
         return self.resources / "database" / "sample_diagnostics.csv"
 
     @property
+    def sample_registry_csv(self) -> Path:
+        return self.resources / "database" / "sample_registry.csv"
+
+    @property
+    def sample_problems_csv(self) -> Path:
+        return self.resources / "database" / "sample_problems.csv"
+
+    @property
     def frontend_dist(self) -> Path:
         return self.resources / "frontend" / "dist"
 

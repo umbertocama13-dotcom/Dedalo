@@ -1,4 +1,7 @@
-"""Calibration fixture from the consultation log (point 1.7), on MySQL and SQLite."""
+"""Calibration fixture from the consultation log of the 3.0 chat, on MySQL and SQLite.
+
+Reuses the registry, problems and helpers of tests/test_chat.py.
+"""
 
 import json
 import uuid
@@ -9,47 +12,57 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Connection
 
 from scripts import export_calibration_fixture as export
+from tests.test_chat import ROBOT, ask, problems, registry  # noqa: F401 - fixtures are found by name
 
-WELDING_CELL = "La cella di saldatura non completa il ciclo ed entra in allarme"
 
-
-def test_only_resolved_sessions_with_a_solution_become_cases() -> None:
+def test_only_resolved_searches_with_a_problem_become_cases() -> None:
     sessions = [
-        {"conversation_id": "a" * 36, "outcome": "resolved", "resolved_diagnostic_id": 26, "family_id": 3,
-         "cycle_phase_id": None, "machine_asset_id": 8, "first_text": "la cella si pianta"},
-        {"conversation_id": "b" * 36, "outcome": "resolved", "resolved_diagnostic_id": None, "first_text": "x"},
-        {"conversation_id": "c" * 36, "outcome": "escalated", "resolved_diagnostic_id": None, "first_text": "y"},
+        {"conversation_id": "a" * 36, "outcome": "resolved", "resolved_problem_id": 7, "line_code": "L01",
+         "component_code": "R20", "model_name": None, "variant_code": None, "first_text": "il robot sbaglia la presa"},
+        {"conversation_id": "b" * 36, "outcome": "resolved", "resolved_problem_id": None, "line_code": "L01", "first_text": "x"},
+        {"conversation_id": "c" * 36, "outcome": "escalated", "resolved_problem_id": None, "line_code": "L01", "first_text": "y"},
     ]
 
     cases = export.cases_from_sessions(sessions)
 
     assert cases == [
-        {"id": "log-aaaaaaaa", "kind": "match", "query": "la cella si pianta", "family_id": 3, "cycle_phase_id": None,
-         "machine_asset_id": 8, "expected": [26]}
+        {"id": "log-aaaaaaaa", "kind": "match", "query": "il robot sbaglia la presa", "line": "L01", "component": "R20", "expected": [7]}
     ]
 
 
-def resolved_search(client: TestClient, headers: dict[str, str]) -> str:
-    conversation_id = str(uuid.uuid4())
-    body = {"family_id": 3, "station_asset_id": 4, "machine_asset_id": 8, "conversation_id": conversation_id,
-            "messages": [{"role": "operator", "content": WELDING_CELL}]}
-    client.post("/diagnosis", json=body, headers=headers)
-    client.post(f"/diagnosis/sessions/{conversation_id}/outcome", json={"outcome": "resolved", "resolved_diagnostic_id": 26}, headers=headers)
-    return conversation_id
-
-
 def test_log_and_csv_export_give_the_same_case(
-    client: TestClient, operator_headers: dict[str, str], expert_headers: dict[str, str], db_connection: Connection
+    client: TestClient,
+    operator_headers: dict[str, str],
+    expert_headers: dict[str, str],
+    registry: dict[str, int],  # noqa: F811
+    problems: dict[str, int],  # noqa: F811
+    db_connection: Connection,
 ) -> None:
-    resolved_search(client, operator_headers)
-    csv_bytes = client.get("/diagnosis/sessions/export", headers=expert_headers).content
+    conversation = str(uuid.uuid4())
+    context = {"component_id": registry["L01-R20"], "model_id": registry["Motore 4500"], "variant_id": registry["M-4501"]}
+    ask(client, operator_headers, registry["L01"], ROBOT, conversation_id=conversation, **context)
+    client.post(
+        f"/chat/sessions/{conversation}/outcome",
+        headers=operator_headers,
+        json={"outcome": "resolved", "resolved_problem_id": problems["robot"], "resolved_cause_position": 1},
+    )
+    csv_bytes = client.get("/chat/sessions/export", headers=expert_headers).content
 
     from_log = export.cases_from_sessions(export.sessions_from_log(db_connection))
-    from_csv = export.cases_from_sessions(export.sessions_from_csv(csv_bytes, db_connection))
+    from_csv = export.cases_from_sessions(export.sessions_from_csv(csv_bytes))
 
     assert from_log == from_csv
-    assert [(case["query"], case["family_id"], case["machine_asset_id"], case["expected"]) for case in from_log] == [
-        (WELDING_CELL, 3, 8, [26])
+    assert from_log == [
+        {
+            "id": f"log-{conversation[:8]}",
+            "kind": "match",
+            "query": ROBOT,
+            "line": "L01",
+            "component": "R20",
+            "model": "Motore 4500",
+            "variant": "M-4501",
+            "expected": [problems["robot"]],
+        }
     ]
 
 

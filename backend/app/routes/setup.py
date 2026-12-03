@@ -24,5 +24,13 @@ def get_setup_status(connection: DbConnection, settings: AppSettings) -> SetupSt
 @router.post("", response_model=SetupResult, status_code=status.HTTP_201_CREATED)
 def run_setup(body: SetupIn, connection: DbConnection, settings: AppSettings) -> SetupResult:
     """Creates the first expert (409 once any user exists)."""
-    sample_csv = Path(settings.sample_diagnostics_csv) if settings.sample_diagnostics_csv else None
-    return setup_service.create_first_expert(connection, body, sample_csv)
+    def path(value: str) -> Path | None:
+        return Path(value) if value else None
+
+    return setup_service.create_first_expert(
+        connection,
+        body,
+        path(settings.sample_diagnostics_csv),
+        sample_registry=path(settings.sample_registry_csv),
+        sample_problems=path(settings.sample_problems_csv),
+    )

@@ -39,11 +39,11 @@ class UserActiveIn(BaseModel):
 
 
 class SetupIn(BaseModel):
-    """First-start setup: the first expert, plant and line, and whether to load the sample diagnostics.
+    """First-start setup: the first expert, the plant, and whether to load the sample data.
 
-    Plant and line are optional for API compatibility (an older client sends only the
-    expert): without them the installation is not configured and the chat stays blocked
-    until an expert sets them. When given, all four fields are required.
+    The plant is the header of the 3.0 knowledge base (its lines are created in the registry).
+    The line is still accepted for the 2.x interface, which needs plant and line together;
+    without a plant nothing is configured (API compatibility with clients that send only the expert).
     """
 
     username: str = Field(min_length=3, max_length=50, pattern=USERNAME_PATTERN)
@@ -55,11 +55,14 @@ class SetupIn(BaseModel):
     line_name: str | None = Field(default=None, min_length=1, max_length=MAX_NAME_LENGTH)
 
     @model_validator(mode="after")
-    def _installation_all_or_nothing(self) -> Self:
-        """Rejects a partial plant/line: either all four fields or none."""
-        values = (self.plant_code, self.plant_name, self.line_code, self.line_name)
-        if any(value is not None for value in values) and any(value is None for value in values):
-            raise ValueError("plant_code, plant_name, line_code and line_name must be given together")
+    def _installation_pairs(self) -> Self:
+        """Code and name go together; a line needs its plant."""
+        if (self.plant_code is None) != (self.plant_name is None):
+            raise ValueError("plant_code and plant_name must be given together")
+        if (self.line_code is None) != (self.line_name is None):
+            raise ValueError("line_code and line_name must be given together")
+        if self.line_code is not None and self.plant_code is None:
+            raise ValueError("line_code requires plant_code: plant and line go together")
         return self
 
     def installation(self) -> InstallationIn | None:
@@ -84,4 +87,6 @@ class SetupResult(BaseModel):
 
     user: UserOut
     sample_diagnostics_loaded: int
+    # Problems of the 3.0 sample data (0 when not requested or not available).
+    sample_problems_loaded: int = 0
     installation: InstallationOut

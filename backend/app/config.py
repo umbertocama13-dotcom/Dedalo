@@ -60,6 +60,9 @@ class Settings(BaseSettings):
 
     # CSV loaded by the first-start setup when the expert asks for sample data; empty = not available.
     sample_diagnostics_csv: str = ""
+    # Sample registry and problems of the 3.0 knowledge base, loaded by the same setup option.
+    sample_registry_csv: str = ""
+    sample_problems_csv: str = ""
 
     # Developer-only correction of the plant and line set at installation (server only).
     # Empty = no change. When set and different from the database, the existing rows are

@@ -89,6 +89,8 @@ def settings(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFa
             "max_candidates": 5,
             "max_llm_questions": 3,
             "sample_diagnostics_csv": str(DATABASE_DIR / "sample_diagnostics.csv"),
+            "sample_registry_csv": str(DATABASE_DIR / "sample_registry.csv"),
+            "sample_problems_csv": str(DATABASE_DIR / "sample_problems.csv"),
         }
     )
     if request.param == "sqlite":

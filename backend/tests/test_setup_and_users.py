@@ -207,3 +207,61 @@ def test_only_experts_manage_users(
 )
 def test_invalid_user_bodies_are_400(client: TestClient, expert_headers: dict[str, str], payload: dict[str, Any]) -> None:
     assert client.post("/users", json=payload, headers=expert_headers).status_code == 400
+
+
+# --- 3.0 sample data and plant ----------------------------------------------------------
+
+
+def test_setup_loads_the_sample_registry_and_problems_ready_for_the_chat(empty_installation: Connection, settings: Settings) -> None:
+    data = SetupIn(**{**NEW_EXPERT, "plant_code": "STAB1", "plant_name": "Stabilimento di prova"})
+
+    result = setup_service.create_first_expert(
+        empty_installation,
+        data,
+        sample_csv(settings),
+        sample_registry=Path(settings.sample_registry_csv),
+        sample_problems=Path(settings.sample_problems_csv),
+    )
+
+    assert result.sample_problems_loaded == 20
+    counts = {
+        table: empty_installation.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar_one()
+        for table in ("production_lines", "stations", "components", "product_models", "model_variants")
+    }
+    assert counts == {"production_lines": 3, "stations": 11, "components": 13, "product_models": 3, "model_variants": 5}
+    statuses = empty_installation.execute(text("SELECT DISTINCT validation_status FROM problems")).scalars().all()
+    assert statuses == ["validated"]  # usable in the chat at once
+    assert empty_installation.execute(text("SELECT code, name FROM plant")).all() == [("STAB1", "Stabilimento di prova")]
+    # The example of the requirements: three causes, the robot R10 flagged on L01 and on L02.
+    robot = empty_installation.execute(
+        text("SELECT id FROM problems WHERE description = 'Il robot non posiziona il pezzo correttamente'")
+    ).scalar_one()
+    flagged = empty_installation.execute(
+        text(
+            "SELECT l.code, c.code FROM problem_components pc JOIN components c ON c.id = pc.component_id "
+            "JOIN production_lines l ON l.id = c.line_id WHERE pc.problem_id = :id ORDER BY l.code"
+        ),
+        {"id": robot},
+    ).all()
+    assert flagged == [("L01", "R10"), ("L02", "R10")]
+
+
+def test_setup_with_the_plant_only_configures_the_new_registry(empty_installation: Connection) -> None:
+    data = SetupIn(**{**NEW_EXPERT, "load_sample_diagnostics": False, "plant_code": "STAB1", "plant_name": "Stabilimento"})
+
+    result = setup_service.create_first_expert(empty_installation, data, sample_csv=None)
+
+    assert empty_installation.execute(text("SELECT code FROM plant")).scalar_one() == "STAB1"
+    assert (result.sample_problems_loaded, result.installation.configured) == (0, False)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        pytest.param({"plant_code": "STAB1"}, id="plant-without-name"),
+        pytest.param({"line_code": "L1", "line_name": "Linea 1"}, id="line-without-plant"),
+        pytest.param({"plant_code": "S", "plant_name": "S", "line_code": "L1"}, id="line-without-name"),
+    ],
+)
+def test_incomplete_plant_or_line_is_refused(client: TestClient, fields: dict[str, str]) -> None:
+    assert client.post("/setup", json={**NEW_EXPERT, **fields}).status_code == 400

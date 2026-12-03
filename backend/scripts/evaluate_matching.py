@@ -1,14 +1,19 @@
-"""Measures matching quality on tests/fixtures/operator_queries.json and calibrates the settings.
+"""Measures matching quality on tests/fixtures/problem_queries.json and calibrates the settings.
 
-Run from the backend/ folder, against a database loaded with database/seed.sql:
+Run from the backend/ folder. By default the queries run on a temporary SQLite database loaded
+with the sample data (database/sample_registry.csv and sample_problems.csv): no server needed.
 
     .venv/bin/python -m scripts.evaluate_matching
     .venv/bin/python -m scripts.evaluate_matching --models intfloat/multilingual-e5-base --details
 
 With real data of a customer (fixture written by scripts/export_calibration_fixture.py),
-against that customer's database:
+against that customer's database (MySQL by name, or the SQLite file of a desktop install):
 
     .venv/bin/python -m scripts.evaluate_matching --fixture ../calibrazione/cliente.json --database dedalo
+    .venv/bin/python -m scripts.evaluate_matching --fixture ../calibrazione/cliente.json --sqlite ~/.local/share/dedalo/dedalo.db
+
+Every query runs on the problems the chat would consider in its context (line, component,
+model, variant: the same filter as the chat), and they are compared with the matcher.
 
 Sections:
 1. v1 baseline: fuzzy matcher with threshold 0.80.
@@ -23,14 +28,22 @@ Sections:
 import argparse
 import json
 import math
+import tempfile
 import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import Connection, Engine
+
 from app.config import Settings, get_settings
 from app.db import create_db_engine
-from app.repositories import diagnostics_repository
+from app.db_migrations import upgrade_database
+from app.repositories import registry_repository
+from app.schemas.chat import ChatRequest
+from app.schemas.diagnosis import ChatMessage
+from app.schemas.users import UserIn
+from app.services import chat_service, setup_service, user_service
 from app.services.embeddings.embedding_cache import EmbeddingCache
 from app.services.embeddings.factory import create_embedder
 from app.services.embeddings.sentence_transformer_embedder import SentenceTransformerEmbedder
@@ -39,7 +52,8 @@ from app.services.matching.fuzzy_matcher import FuzzyMatcher
 from app.services.matching.semantic_matcher import SemanticMatcher
 from app.services.probability_service import relative_probabilities
 
-FIXTURE = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "operator_queries.json"
+FIXTURE = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "problem_queries.json"
+DATABASE_DIR = Path(__file__).resolve().parents[2] / "database"
 # e5 models were trained with these prefixes and lose accuracy without them.
 E5_PREFIXES = ("query: ", "passage: ")
 TEMPERATURES = (0.01, 0.02, 0.03, 0.05, 0.07, 0.10)
@@ -48,30 +62,84 @@ UNKNOWN_SCORES = (0.55, 0.60, 0.65, 0.70)
 Outcome = tuple[dict[str, Any], list[MatchResult]]
 
 
-def load_candidates(database: str, cases: Sequence[dict[str, Any]]) -> dict[str, list[MatchCandidate]]:
-    """Loads the context candidates of every fixture query from the database.
+def build_sample_database(path: Path) -> Engine:
+    """Creates a SQLite database with the schema and the sample data, problems validated.
 
     Args:
-        database: Database name loaded with seed.sql.
+        path: File to create (it must not exist).
+
+    Returns:
+        An engine on it; the caller disposes it.
+    """
+    engine = create_db_engine(get_settings().model_copy(update={"db_backend": "sqlite", "sqlite_path": str(path)}))
+    upgrade_database(engine)
+    with engine.begin() as connection:
+        expert = user_service.create_user(connection, UserIn(username="calibrazione", password="calibrazione-dedalo", role="expert"))
+        setup_service.load_sample_data(
+            connection,
+            (DATABASE_DIR / "sample_registry.csv").read_bytes(),
+            (DATABASE_DIR / "sample_problems.csv").read_bytes(),
+            expert.id,
+        )
+    return engine
+
+
+def chat_request(connection: Connection, case: dict[str, Any]) -> ChatRequest:
+    """Turns the context codes of a fixture query into the chat request of an operator.
+
+    Args:
+        connection: Open connection on the evaluated database.
+        case: Fixture query with "line" and optional "component", "model", "variant".
+
+    Returns:
+        The request (context checked as the chat checks it).
+
+    Raises:
+        ValueError: If a code of the case is not in the registry.
+    """
+
+    def require(value: dict[str, Any] | None, what: str) -> int:
+        if value is None:
+            raise ValueError(f"{case['id']}: {what} not in the registry")
+        return value["id"]
+
+    line_id = require(registry_repository.get_line_by_code(connection, case["line"]), f"line {case['line']}")
+    component_id = model_id = variant_id = None
+    if case.get("component"):
+        component_id = require(registry_repository.get_component_by_code(connection, line_id, case["component"]), f"component {case['component']}")
+    if case.get("model"):
+        model_id = require(registry_repository.get_model_by_name(connection, case["model"]), f"model {case['model']}")
+    if case.get("variant"):
+        variant_id = require(registry_repository.get_variant_by_code(connection, case["variant"]), f"variant {case['variant']}")
+    request = ChatRequest(
+        line_id=line_id,
+        component_id=component_id,
+        model_id=model_id,
+        variant_id=variant_id,
+        messages=[ChatMessage(role="operator", content=case["query"])],
+    )
+    chat_service.validate_context(connection, request)
+    return request
+
+
+def load_candidates(engine: Engine, cases: Sequence[dict[str, Any]]) -> dict[str, list[MatchCandidate]]:
+    """Loads, for every fixture query, the problems the chat would compare in its context.
+
+    Args:
+        engine: Engine on the evaluated database.
         cases: Fixture queries.
 
     Returns:
         Candidates by query id.
     """
-    engine = create_db_engine(get_settings(), database)
-    try:
-        with engine.connect() as connection:
-            return {
-                case["id"]: [
-                    MatchCandidate(**row)
-                    for row in diagnostics_repository.list_candidates(
-                        connection, case["family_id"], case["cycle_phase_id"], case.get("machine_asset_id")
-                    )
-                ]
-                for case in cases
-            }
-    finally:
-        engine.dispose()
+    with engine.connect() as connection:
+        return {
+            case["id"]: [
+                chat_service.to_candidate(problem)
+                for problem in chat_service.applicable_problems(connection, chat_request(connection, case))
+            ]
+            for case in cases
+        }
 
 
 def run_queries(
@@ -222,7 +290,8 @@ def main() -> None:
     """Parses arguments, runs the evaluation and prints the tables."""
     settings = get_settings()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--database", default=settings.db_test_name, help="database loaded with seed.sql")
+    parser.add_argument("--database", default=None, help="MySQL database of a customer (default: the sample data)")
+    parser.add_argument("--sqlite", type=Path, default=None, help="SQLite file of a customer (desktop install)")
     parser.add_argument(
         "--fixture",
         type=Path,
@@ -241,7 +310,17 @@ def main() -> None:
     args = parser.parse_args()
 
     cases = json.loads(args.fixture.read_text(encoding="utf-8"))["queries"]
-    candidates = load_candidates(args.database, cases)
+    with tempfile.TemporaryDirectory() as folder:
+        if args.sqlite is not None:
+            engine = create_db_engine(settings.model_copy(update={"db_backend": "sqlite", "sqlite_path": str(args.sqlite)}))
+        elif args.database is not None:
+            engine = create_db_engine(settings, args.database)
+        else:
+            engine = build_sample_database(Path(folder) / "sample.db")
+        try:
+            candidates = load_candidates(engine, cases)
+        finally:
+            engine.dispose()
 
     baseline, _ = run_queries(FuzzyMatcher(threshold=0.0, max_results=100), cases, candidates)
     row = rates(baseline, 0.80, args.top_k)

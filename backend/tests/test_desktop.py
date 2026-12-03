@@ -45,6 +45,8 @@ def test_development_resources_are_the_repository_files(paths: DesktopPaths) -> 
     assert list((paths.migrations_dir / "versions").glob("0001_*.py"))
     assert paths.catalog_seed.is_file()
     assert paths.sample_csv.is_file()
+    assert paths.sample_registry_csv.is_file()
+    assert paths.sample_problems_csv.is_file()
 
 
 def test_data_dir_can_be_overridden(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -267,7 +269,12 @@ def test_server_starts_serves_frontend_and_api_then_stops(tmp_path: Path) -> Non
     repository = resource_dir()
     resources = tmp_path / "resources"
     (resources / "database").mkdir(parents=True)
-    for relative in ("database/seed_catalog.sql", "database/sample_diagnostics.csv"):
+    for relative in (
+        "database/seed_catalog.sql",
+        "database/sample_diagnostics.csv",
+        "database/sample_registry.csv",
+        "database/sample_problems.csv",
+    ):
         (resources / relative).write_bytes((repository / relative).read_bytes())
     # Same layout as the bundle built by dedalo.spec: only the migration files, no caches.
     shutil.copytree(
@@ -285,6 +292,7 @@ def test_server_starts_serves_frontend_and_api_then_stops(tmp_path: Path) -> Non
         assert httpx.get(f"{url}chat").text == "<div id='root'></div>"
         created = httpx.post(f"{url}setup", json={"username": "esperto", "password": "password-sicura"})
         assert (created.status_code, created.json()["sample_diagnostics_loaded"]) == (201, 36)
+        assert created.json()["sample_problems_loaded"] == 20
     finally:
         stop_server(server, thread)
     assert not thread.is_alive()

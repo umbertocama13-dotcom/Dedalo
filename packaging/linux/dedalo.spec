@@ -19,6 +19,8 @@ datas = [
     (str(ROOT / "backend" / "migrations" / "versions" / "*.py"), "backend/migrations/versions"),
     (str(ROOT / "database" / "seed_catalog.sql"), "database"),
     (str(ROOT / "database" / "sample_diagnostics.csv"), "database"),
+    (str(ROOT / "database" / "sample_registry.csv"), "database"),
+    (str(ROOT / "database" / "sample_problems.csv"), "database"),
     # Public key that checks the signature of the updates (build.sh refuses to build without it).
     (str(PACKAGING / "build" / "update_public_key.txt"), "."),
 ]

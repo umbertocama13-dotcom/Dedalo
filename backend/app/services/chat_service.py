@@ -66,8 +66,8 @@ def chat(connection: Connection, request: ChatRequest, matcher: Matcher, ai_prov
             variant of another model, model or variant not processed on the line).
     """
     context_label = validate_context(connection, request)
-    problems = {problem["id"]: problem for problem in _applicable_problems(connection, request)}
-    candidates = [_candidate(problem) for problem in problems.values()]
+    problems = {problem["id"]: problem for problem in applicable_problems(connection, request)}
+    candidates = [to_candidate(problem) for problem in problems.values()]
     operator_texts = [message.content for message in request.messages if message.role == "operator"]
     results = _retrieve(matcher, operator_texts, candidates, settings.max_candidates)
     if not results:
@@ -134,7 +134,7 @@ def validate_context(connection: Connection, request: ChatRequest) -> str:
     return ", ".join(parts)
 
 
-def _applicable_problems(connection: Connection, request: ChatRequest) -> list[dict[str, Any]]:
+def applicable_problems(connection: Connection, request: ChatRequest) -> list[dict[str, Any]]:
     """Loads the validated problems that apply to the operator's context, minus the excluded ones."""
     component_lines = {component["id"]: component["line_id"] for component in registry.list_components(connection)}
     variant_models = {variant["id"]: variant["model_id"] for variant in registry.list_variants(connection)}
@@ -162,7 +162,7 @@ def _scope(problem: dict[str, Any], component_lines: dict[int, int], variant_mod
     )
 
 
-def _candidate(problem: dict[str, Any]) -> MatchCandidate:
+def to_candidate(problem: dict[str, Any]) -> MatchCandidate:
     return MatchCandidate(
         diagnostic_id=problem["id"],
         symptom_description=problem["description"],

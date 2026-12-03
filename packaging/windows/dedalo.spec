@@ -21,6 +21,8 @@ datas = [
     (str(ROOT / "backend" / "migrations" / "versions" / "*.py"), "backend/migrations/versions"),
     (str(ROOT / "database" / "seed_catalog.sql"), "database"),
     (str(ROOT / "database" / "sample_diagnostics.csv"), "database"),
+    (str(ROOT / "database" / "sample_registry.csv"), "database"),
+    (str(ROOT / "database" / "sample_problems.csv"), "database"),
     (str(ROOT / MODEL), MODEL),
 ]
 
