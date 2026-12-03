@@ -4,12 +4,15 @@ Questo documento raccoglie **perché** il PoC è fatto così: decisioni di desig
 
 Per installazione, avvio e uso vedi il [README.md](README.md).
 
-Stato al 16/09/2026: **v2 completa** e **app desktop per Windows costruita**. Backend testato su MySQL e SQLite (604 test, compresi quelli con i modelli veri), launcher verificato su Linux con il modello ONNX e il server reale, `Dedalo-Setup.exe` prodotto da `build.ps1` su una VM Windows 10 (le tre correzioni emerse in quella build sono nella sezione D4). Restano da percorrere la checklist dell'app installata e la prova della modalità LLM, testata finora solo con provider simulati.
+Stato al 03/12/2026: **Dedalo 3.0** (anagrafica unica, problemi con cause e soluzioni, nuova chat) completa nel codice, con app desktop per Windows e pacchetto Linux. Backend testato su MySQL e SQLite (710 test più 12 con il modello vero), frontend con 52 test. Le parti *Fase 1*, *Parte 1* e *Parte 2* sono la storia delle versioni precedenti: dove la 3.0 le ha superate lo dice la nota in testa alla Fase 1.
 
 ---
 
 ## Indice
 
+- [Dedalo 3.0 — Anagrafica unica e problemi con cause e soluzioni](#dedalo-30--anagrafica-unica-e-problemi-con-cause-e-soluzioni)
+  - [R1. La richiesta](#r1-la-richiesta) · [R2. Modello dati](#r2-modello-dati) · [R3. Regole e ordine](#r3-quando-un-problema-vale-e-in-che-ordine) · [R4. I due CSV](#r4-i-due-csv)
+  - [R5. Prima aggiungo, poi tolgo](#r5-come-è-stato-costruito-prima-aggiungo-poi-tolgo) · [R6. Decisioni](#r6-decisioni-e-alternative-scartate) · [R7. Tentativi falliti](#r7-tentativi-che-non-hanno-funzionato-ed-errori-trovati) · [R8. Limiti](#r8-limiti-conosciuti) · [R9. Verifiche](#r9-verifiche) · [R10. Migliorie](#r10-migliorie-possibili)
 - [Fase 1 — Dedalo come prodotto (piano in update.md)](#fase-1--dedalo-come-prodotto)
   - [1.1 Migrazioni dello schema](#11-migrazioni-dello-schema)
   - [Test del frontend](#test-del-frontend)
@@ -38,7 +41,121 @@ Stato al 16/09/2026: **v2 completa** e **app desktop per Windows costruita**. Ba
 
 ---
 
+# Dedalo 3.0 — Anagrafica unica e problemi con cause e soluzioni
+
+Piano dettagliato, con le domande e le risposte che l'hanno definito: `update_anagrafica.md` (26/11 – 03/12/2026).
+
+## R1. La richiesta
+
+*Impianti* e *Catalogo* erano due pagine molto simili, e la diagnosi (una riga = un sintomo, una causa, una soluzione) non corrispondeva a come ragiona un esperto. La richiesta: un'anagrafica unica e un inserimento il più semplice possibile, nell'ordine **problema → cause → soluzioni → dove può succedere**.
+
+Scelte prese con te prima di scrivere codice:
+
+| Tema | Scelta |
+|---|---|
+| Livelli | Linea → Stazione → Componente (il "componente" è la vecchia macchina). Niente livello sotto: le parti di una macchina finiscono nel testo di cause e soluzioni |
+| Stabilimento | resta, solo come intestazione della knowledge base |
+| Famiglie e fasi | spariscono: le sostituiscono i **modelli** (nome comune) con le **varianti** (codice unico) |
+| Codici | linea unica, modificabile solo dall'app; stazione e componente unici **dentro la linea**, non modificabili (conferma all'inserimento) |
+| Flag | di default un problema vale ovunque; i flag su linee, componenti, modelli e varianti lo restringono |
+| Chat | linea obbligatoria e ricordata; componente, modello e variante facoltativi, limitati alla linea |
+| Ordine delle cause | per quante volte hanno risolto, altrimenti l'ordine scritto |
+| CSV | uno per l'anagrafica, uno per i problemi nel formato a colonne proposto da te; vince l'anagrafica |
+| Dati 2.x | erano di prova: cancellati, sostituiti da nuovi dati di esempio |
+
+## R2. Modello dati
+
+Migrazioni `0007_registry_problems`, `0008_chat_log`, `0009_drop_v2`.
+
+- **Anagrafica**: `plant` (una riga), `production_lines`, `stations` (`position` = ordine nel flusso), `components` (`component_type`, `manufacturer_model`), `product_models`, `model_variants`, `line_variants`.
+- **Knowledge base**: `problems`, `problem_causes` e `cause_solutions` (con `position`, il numero), quattro tabelle di flag (`problem_lines`, `problem_components`, `problem_models`, `problem_variants`), `problems_history` (copia completa in JSON a ogni modifica).
+- **Registro**: `chat_sessions` (con problema, numero della causa e della soluzione che hanno risolto), `chat_turns`, `chat_usage_counters`.
+
+**Regole scritte nel database, non solo nel codice**, così nessun errore di programma le può aggirare:
+
+- codici di stazione e componente unici **dentro la linea**: `UNIQUE(line_id, code)`;
+- un componente sta su una stazione **della sua linea**: chiave esterna composta `(station_id, line_id) → stations(id, line_id)`, la stessa tecnica usata nella 2.x per fase e famiglia;
+- un componente può avere un flag solo se ce l'ha anche la sua linea: `(problem_id, line_id) → problem_lines` con `ON DELETE CASCADE`, quindi togliere il flag alla linea toglie anche quelli dei suoi componenti.
+
+## R3. Quando un problema vale, e in che ordine
+
+Logica pura, senza database, scritta con i test prima del codice (`problem_scope.py`, `cause_ranking.py`):
+
+- nessuna linea = tutte; linea senza componenti = tutta la linea, anche i componenti futuri; componenti spuntati = solo quelli;
+- nessun modello = tutti; modello = tutte le sue varianti; variante = solo quella; se l'operatore sceglie solo il modello vale anche un problema di una sua variante (la variante potrebbe essere proprio quella);
+- un campo lasciato su "tutti" dall'operatore non esclude nulla;
+- cause per numero di "Risolto" (registro + contatori delle ricerche eliminate), poi per numero; soluzioni sempre nell'ordine scritto.
+
+## R4. I due CSV
+
+- **Anagrafica**: una riga per elemento con il tipo nella prima colonna. Il codice è la chiave: un codice esistente con dati diversi è una **modifica**, mostrata come avviso vecchio → nuovo prima di confermare.
+- **Problemi**: il tuo formato. Cause e soluzioni **lette per posizione** (ogni "Soluzione" appartiene alla "Causa" a sinistra), così il numero di colonne è libero e i nomi `Soluzione 11` / `Soluzione 111` non creano ambiguità. Le colonne dei flag vengono **riconosciute confrontandole con l'anagrafica** (`L01`, `L01 – ST01 – R10`, `Motore 4500`, `Motore 4500 – M-4500`), senza badare a maiuscole, spazi e tipo di trattino.
+- La lettura dei file è separata dal confronto con il database: la prima si prova senza database (`registry_csv.py`, `problems_csv.py`), il secondo decide errori, avvisi e scritture (`*_import_service.py`).
+
+## R5. Come è stato costruito: "prima aggiungo, poi tolgo"
+
+Un cambio di schema così grande poteva essere fatto in una migrazione sola. **Scartato**: cancellando subito famiglie, diagnosi e impianti, chat, report, interfaccia e quasi tutti i test avrebbero smesso di funzionare per settimane, senza poter verificare niente nel frattempo. Si è usato l'approccio *expand, then contract*:
+
+1. **0007** aggiunge l'anagrafica e i problemi accanto alle tabelle vecchie;
+2. il codice nuovo nasce su indirizzi nuovi (`/registry`, `/problems`, `/chat`) e tabelle nuove (`0008`, registro della chat), mentre la 2.x continua a funzionare;
+3. l'interfaccia passa al codice nuovo;
+4. **0009** e la pulizia cancellano tabelle, codice e test vecchi (74 file, elenco approvato prima).
+
+Chi aggiorna dalla 2.1 esegue le tre migrazioni una dopo l'altra: il risultato non cambia. Ogni tappa è finita con tutti i test verdi e un commit.
+
+## R6. Decisioni e alternative scartate
+
+- **Dati 2.x cancellati invece che convertiti**: famiglie e fasi non corrispondono a modelli e varianti, e una conversione avrebbe prodotto problemi da ricontrollare uno per uno. I dati erano di prova. Restano utenti e stabilimento.
+- **Statistiche legate a id problema + numero della causa**, non al testo. Così correggere una virgola non azzera la storia di una causa. Il prezzo: se nel CSV si scambiano Causa 1 e Causa 2, le statistiche restano alla posizione.
+- **Linea ricordata per PC** (nel browser), non per utente: la postazione sta fisicamente su una linea. *Scartato* salvarla nel profilo dell'utente, che avrebbe seguito l'operatore su qualunque postazione.
+- **Componente non spostabile di stazione**, come il codice: coerente con le stazioni non modificabili. Per spostarlo se ne crea uno nuovo.
+- **Nessun flag sulle stazioni**: nel formato del CSV non c'erano. Nel modulo la stazione serve solo a raggruppare i componenti, con *spunta tutta la stazione*.
+- **Flag in quattro tabelle** invece che in una colonna JSON: le chiavi esterne garantiscono che ogni flag punti a un elemento esistente e, per i componenti, alla linea giusta.
+- **La chat filtra i problemi in Python** dopo averli letti tutti, invece di scrivere le regole in SQL: le regole restano in un solo posto, provato come logica pura. Va bene fino a migliaia di problemi (vedi i limiti).
+- **L'assistente AI vede anche cause e soluzioni** dei problemi trovati, per avere qualcosa su cui scegliere; può ancora solo fare domande o restringere.
+- **"TUTTI" i modelli** mostra le caselle sotto spuntate, come chiesto; togliendone una il problema vale per **tutti gli altri**, perché è quello che si vede.
+- **Soluzioni a due cifre esportate come `Soluzione 1.11`**: `Soluzione 111` sarebbe uguale per causa 1/soluzione 11 e causa 11/soluzione 1. Fino a 9 resta il formato `Soluzione 11`.
+- **Correzione da `.env` di stabilimento e linea tolta**: esisteva perché non si potevano cambiare dall'interfaccia; ora si correggono dall'Anagrafica.
+- **Nomi `load_sample_diagnostics` / `sample_diagnostics_available` mantenuti** nelle API della prima configurazione: cambiarli avrebbe toccato backend, frontend e test senza vantaggi per chi usa l'app.
+
+## R7. Tentativi che non hanno funzionato ed errori trovati
+
+- **`lines` come nome di tabella**: è una parola riservata di MySQL (`LOAD DATA … LINES TERMINATED BY`), il test è fallito su `SHOW CREATE TABLE lines`. Rinominata `production_lines`.
+- **La vecchia tabella `components`** occupava il nome che serviva all'anagrafica nuova: rinominata `legacy_components` dalla 0007 e cancellata dalla 0009.
+- **0008 corretta prima del rilascio**: i contatori delle ricerche eliminate tenevano la causa ma non la soluzione, e il report "soluzioni che hanno risolto" avrebbe perso il dato. La 0008 non era installata da nessuna parte, quindi è stata corretta invece di aggiungerne un'altra.
+- **Test che non potevano fallire**: quello della ricerca con `%` sarebbe passato anche senza la protezione dei caratteri jolly. Da allora, a ogni tappa, una o due regole sono state rotte apposta per verificare che i test se ne accorgessero (flag, ordine delle cause, contatori, "vince l'anagrafica", memoria della linea).
+- **Test sbagliati, non il codice**: un 422 atteso dove il progetto risponde 400; frasi troppo corte per l'embedder finto dei test; un secondo turno di chat senza la frase iniziale; il numero di riga di una cella su due righe.
+- **Il test sui riferimenti rotti** dopo la 0009 non scattava più, perché la tabella con l'orfano veniva cancellata: riscritto su una tabella che resta.
+- **Un `?` inutile** in fondo agli indirizzi con i filtri vuoti, trovato dal test del servizio API del frontend.
+
+## R8. Limiti conosciuti
+
+- **Negazioni**: "la macchina si avvia regolarmente" propone, come ipotesi incerta, "la macchina non si avvia" (0,62). La regola sulla negazione non riconosce "si avvia regolarmente" come il contrario di "non si avvia". Il caso è nella fixture con `known_limit`.
+- Togliendo la spunta all'**unico** modello presente sotto "TUTTI", il problema torna a valere per tutti: "nessun modello" non avrebbe senso.
+- La **linea ricordata** sta nel browser: un altro browser, o una finestra anonima, la chiede di nuovo.
+- **Le statistiche seguono il numero della causa** (vedi R6).
+- Un problema o una causa eliminati dopo aver risolto restano nei report senza testo.
+- La chat legge tutti i problemi convalidati a ogni domanda e li filtra in memoria: con molte migliaia di problemi andrà spostato il filtro in SQL.
+- Rinominare un modello cambia a quali varianti si applicano i flag per nome: è voluto, ma il CSV lo mostra solo come avviso.
+- Su Linux l'app non scrive un file di log (i messaggi vanno al terminale o al registro della sessione).
+
+## R9. Verifiche
+
+- Backend: 710 test (MySQL e SQLite) più 12 con il modello vero; frontend: 52 test, linter e build.
+- Qualità del matching con il modello vero sui 20 problemi di esempio (03/12/2026): giusto tra i primi 3 in 34/34, primo in 33/34, nessuna frase estranea come risultato sicuro, negazioni 3/4.
+
+## R10. Migliorie possibili
+
+- Riconoscere più forme di negazione ("regolarmente", "correttamente") nella regola deterministica.
+- Mostrare nel modulo del problema quanti componenti e varianti copre ogni flag.
+- Filtro della chat in SQL, se le dimensioni lo richiederanno.
+- Proporre i componenti con lo stesso costruttore/modello su altre linee quando se ne spunta uno.
+
+---
+
 # Fase 1 — Dedalo come prodotto
+
+> **Superato dalla 3.0** (vedi la parte *Dedalo 3.0*): famiglie e fasi (1.6), impianti e componenti (1.2), il registro delle consultazioni sulle diagnosi (1.3) e i report (1.4) sono stati sostituiti da anagrafica, problemi e registro della chat. Restano valide le migrazioni (1.1), i test del frontend, la tracciabilità e la convalida (1.5, ora sui problemi), gli utenti e l'installazione server (1.6), il caricamento assistito (1.8, ora con i due CSV) e il pacchetto Linux.
 
 Il piano, con le decisioni prese e i criteri di accettazione, è in [update.md](update.md). Qui ci sono, punto per punto, le scelte fatte durante l'implementazione, le alternative scartate e i limiti.
 

@@ -1,6 +1,6 @@
 # Dedalo — Installazione server (on-premise)
 
-Guida per installare Dedalo su un server della rete aziendale, condiviso da tutte le postazioni: MySQL, backend e un proxy **nginx** con HTTPS, avviati con **Docker Compose**. Per l'app desktop di un singolo PC vedi invece [packaging/windows/BUILD.md](packaging/windows/BUILD.md).
+Guida per installare Dedalo su un server della rete aziendale, condiviso da tutte le postazioni: MySQL, backend e un proxy **nginx** con HTTPS, avviati con **Docker Compose**. Per l'app desktop di un singolo PC vedi invece [packaging/windows/BUILD.md](packaging/windows/BUILD.md) (Windows) e [packaging/linux/BUILD.md](packaging/linux/BUILD.md) (Linux).
 
 ```
 browser (postazioni della LAN) ──HTTPS──> nginx (proxy)  ──> backend (FastAPI) ──> MySQL
@@ -40,9 +40,15 @@ docker compose --env-file docker/.env logs -f backend    # Ctrl+C per uscire dal
 
 Al primo avvio il backend crea le tabelle (`migrate.py`), scarica il modello e calcola gli embedding: qualche minuto. È pronto quando il log mostra `Uvicorn running on http://0.0.0.0:8000`.
 
-Apri `https://<nome-del-server>/` da una postazione (con `HTTPS_PORT` diverso da 443: `https://<nome-del-server>:<porta>/`; il reindirizzamento automatico da HTTP vale solo con le porte standard 80/443): compare la schermata **Benvenuto in Dedalo**. Lì crei il primo **esperto** e imposti **stabilimento e linea** (non si cambiano più dall'interfaccia: controlla codici e nomi). Le diagnosi di esempio **non** sono disponibili sul server: la knowledge base parte vuota, oppure si carica da CSV.
+Apri `https://<nome-del-server>/` da una postazione (con `HTTPS_PORT` diverso da 443: `https://<nome-del-server>:<porta>/`; il reindirizzamento automatico da HTTP vale solo con le porte standard 80/443): compare la schermata **Benvenuto in Dedalo**. Lì crei il primo **esperto** e imposti lo **stabilimento** (si corregge anche dopo, dalla pagina Anagrafica). I dati di esempio **non** sono disponibili sul server: la knowledge base parte vuota.
 
-**Nessun utente demo**: in produzione non si caricano `seed.sql` né `seed_catalog.sql`. Famiglie e fasi si creano dalla pagina **Catalogo**, stazioni e macchine dalla pagina **Impianti**, gli operatori dalla pagina **Utenti**.
+**Nessun utente demo**: in produzione non si carica `seed.sql`. Poi, dall'interfaccia:
+
+1. pagina **Anagrafica**: linee, stazioni, componenti, modelli e varianti, a mano oppure con il CSV dell'anagrafica;
+2. pagina **Knowledge base**: i problemi con cause e soluzioni, a mano oppure con il CSV dei problemi (che deve corrispondere all'anagrafica: caricala prima);
+3. pagina **Utenti**: gli account degli operatori.
+
+Guida ai due CSV nel [README](README.md#guida-ai-csv-per-lesperto).
 
 ## 3. Certificato HTTPS
 
@@ -70,7 +76,9 @@ git pull                                              # oppure copia la nuova ve
 docker compose --env-file docker/.env up -d --build
 ```
 
-All'avvio il backend esegue `migrate.py`: applica solo le migrazioni mancanti, senza toccare i dati. **MySQL non annulla una modifica di schema riuscita a metà**: per questo il backup viene prima. Se `migrate.py` fallisce il backend non parte e il motivo è nel log (`docker compose ... logs backend`).
+All'avvio il backend esegue `migrate.py`: applica solo le migrazioni mancanti. **MySQL non annulla una modifica di schema riuscita a metà**: per questo il backup viene prima. Se `migrate.py` fallisce il backend non parte e il motivo è nel log (`docker compose ... logs backend`).
+
+**Da 2.x a 3.0**: la migrazione `0009` **cancella la knowledge base 2.x** (famiglie, fasi, impianti, diagnosi e registro delle consultazioni), sostituita da anagrafica e problemi; restano utenti e stabilimento. Se quei dati servono, prima di aggiornare esportali in CSV dalla versione 2.x e tieni il backup. Le righe `PLANT_*` / `LINE_*` di `docker/.env` non servono più: se restano vengono ignorate.
 
 Un database v2 creato prima delle migrazioni (vecchio `schema.sql`) viene riconosciuto e adottato automaticamente.
 
@@ -94,14 +102,14 @@ sh docker/restore.sh backups/dedalo-<data>-<ora>.sql    # SOSTITUISCE il databas
 
 ## 6. Registro delle consultazioni e privacy
 
-Dedalo registra ogni conversazione della chat: testi scritti dagli operatori, ipotesi mostrate, esito e, con `LOG_USER_ID=true`, **chi** ha fatto la ricerca. **I testi restano a tempo indeterminato**, finché un esperto non li elimina uno per uno dalla pagina dei report. Prima di metterlo in produzione, valutate con i vostri referenti (privacy, rappresentanze dei lavoratori) se registrare l'utente. Questa guida non è una consulenza legale.
+Dedalo registra ogni conversazione della chat: testi scritti dagli operatori, problemi mostrati, esito (con causa e soluzione che hanno risolto) e, con `LOG_USER_ID=true`, **chi** ha fatto la ricerca. **I testi restano a tempo indeterminato**, finché un esperto non li elimina uno per uno dalla pagina dei report. Prima di metterlo in produzione, valutate con i vostri referenti (privacy, rappresentanze dei lavoratori) se registrare l'utente. Questa guida non è una consulenza legale.
 
 ## 7. Sicurezza: cosa sapere
 
 - Dedalo è pensato per una **LAN di produzione**, non per essere esposto su internet. Il login **non blocca** gli account dopo i tentativi falliti: dal 5° mostra solo un avviso (`LOGIN_WARN_THRESHOLD`). Se un'installazione dovesse essere raggiungibile da fuori, questa scelta va rivista.
 - Gli utenti non si eliminano: si **disattivano** (pagina Utenti). Un utente disattivato perde l'accesso alla richiesta successiva, anche con una sessione aperta.
 - La password dimenticata la reimposta un esperto (pagina Utenti). Ogni utente cambia la propria dal link **Password** in alto.
-- Correzione di emergenza di stabilimento e linea: `PLANT_*` / `LINE_*` in `docker/.env`, poi `docker compose --env-file docker/.env up -d`. Lo usa solo chi gestisce il server; la modifica viene scritta nel log.
+- Stabilimento e codici delle linee si correggono dalla pagina **Anagrafica** (solo esperti). Le stazioni non si modificano: si disattivano.
 
 ## 8. Senza internet sul server
 

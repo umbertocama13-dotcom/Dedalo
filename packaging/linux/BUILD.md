@@ -43,15 +43,15 @@ Passi: modello ONNX → ambiente di esecuzione → frontend in modalità desktop
 
 ## 4. Pubblicare un aggiornamento
 
-1. Alza la versione in `backend/app/version.py` (es. `2.1.0` → `2.2.0`). Deve essere **maggiore** della precedente: l'aggiornamento di una versione uguale o più vecchia viene rifiutato.
+1. Alza la versione in `backend/app/version.py` (es. `3.0.0` → `3.0.1`). Deve essere **maggiore** della precedente: l'aggiornamento di una versione uguale o più vecchia viene rifiutato.
 2. Costruisci (`build.sh`).
 3. **Firma** il pacchetto del programma:
 
    ```bash
-   PYTHONPATH=backend backend/.venv/bin/python packaging/linux/update_keys.py sign packaging/linux/output/dedalo_2.2.0_amd64.deb
+   PYTHONPATH=backend backend/.venv/bin/python packaging/linux/update_keys.py sign packaging/linux/output/dedalo_3.0.1_amd64.deb
    ```
 
-   Crea `dedalo_2.2.0_amd64.deb.sig` accanto al pacchetto e controlla subito che la firma sia valida con la chiave pubblica inclusa.
+   Crea `dedalo_3.0.1_amd64.deb.sig` accanto al pacchetto e controlla subito che la firma sia valida con la chiave pubblica inclusa.
 4. Invia al cliente **i due file**: il `.deb` e il `.deb.sig` (mail, chiavetta, cartella di rete). Il modello **non** serve.
 
 Il cliente li sceglie in **Informazioni → Aggiorna da file** (vedi il README). I suoi dati non vengono toccati; al riavvio Dedalo li migra da solo, dopo una copia di sicurezza del database.
@@ -63,7 +63,7 @@ Le migrazioni (`backend/migrations/versions/`) girano da sole al primo avvio dop
 ## 5. Prima installazione dal cliente
 
 ```bash
-sudo apt install ./dedalo-modello_1.0.0_all.deb ./dedalo_2.1.0_amd64.deb
+sudo apt install ./dedalo-modello_1.0.0_all.deb ./dedalo_3.0.0_amd64.deb
 ```
 
 (i due file nella stessa cartella). `apt` installa anche le dipendenze mancanti. L'icona **Dedalo** compare nel menu delle applicazioni.
