@@ -23,11 +23,11 @@ def test_invalid_ai_configuration_stops_startup_before_loading_the_model(setting
 def test_startup_warms_up_the_embedding_cache(settings: Settings, test_engine: Engine) -> None:
     app = create_app(settings, database_name=settings.db_test_name, embedder=FakeEmbedder())
     with test_engine.connect() as connection:
-        distinct_symptoms = connection.execute(text("SELECT COUNT(DISTINCT symptom_description) FROM diagnostics")).scalar_one()
+        distinct_texts = connection.execute(text("SELECT COUNT(DISTINCT description) FROM problems")).scalar_one()
 
     # Entering the client context runs the lifespan startup.
     with TestClient(app):
-        assert len(app.state.embedding_cache) == distinct_symptoms
+        assert len(app.state.embedding_cache) == distinct_texts
 
 
 def test_startup_survives_an_unreachable_database(settings: Settings, caplog: pytest.LogCaptureFixture) -> None:
@@ -49,10 +49,10 @@ def test_startup_survives_an_unreachable_database(settings: Settings, caplog: py
 def test_real_connection_dependency_serves_requests(app: FastAPI, operator_headers: dict[str, str]) -> None:
     # No dependency override here: the request opens and commits its own transaction.
     # It only reads, so the test database is left untouched.
-    response = TestClient(app).get("/families", headers=operator_headers)
+    response = TestClient(app).get("/registry", headers=operator_headers)
 
     assert response.status_code == 200
-    assert len(response.json()) == 3
+    assert set(response.json()) == {"plant", "lines", "stations", "components", "models", "variants"}
 
 
 def test_cors_allows_only_configured_origins(app: FastAPI, settings: Settings) -> None:
@@ -60,8 +60,8 @@ def test_cors_allows_only_configured_origins(app: FastAPI, settings: Settings) -
     allowed_origin = settings.cors_origin_list[0]
     preflight = {"Access-Control-Request-Method": "POST"}
 
-    allowed = client.options("/diagnosis", headers={**preflight, "Origin": allowed_origin})
-    denied = client.options("/diagnosis", headers={**preflight, "Origin": "http://evil.example"})
+    allowed = client.options("/chat", headers={**preflight, "Origin": allowed_origin})
+    denied = client.options("/chat", headers={**preflight, "Origin": "http://evil.example"})
 
     assert allowed.headers["access-control-allow-origin"] == allowed_origin
     assert "access-control-allow-origin" not in denied.headers
@@ -73,39 +73,16 @@ def test_openapi_documents_every_route(app: FastAPI) -> None:
     assert set(paths) == {
         "/auth/login",
         "/auth/me",
-        "/families",
-        "/families/{family_id}/phases",
-        "/families/{family_id}",
-        "/families/{family_id}/phases/{phase_id}",
         "/auth/password",
         "/about",
         "/app/shutdown",
         "/app/update",
         "/app/update/status",
-        "/reports/unanswered",
-        "/reports/usage",
         "/users/{user_id}/password",
         "/users/{user_id}/active",
-        "/diagnosis",
-        "/diagnostics",
-        "/diagnostics/export",
-        "/diagnostics/import-template",
-        "/diagnostics/import",
-        "/diagnostics/{diagnostic_id}",
-        "/diagnostics/{diagnostic_id}/validate",
-        "/diagnostics/{diagnostic_id}/history",
         "/setup/status",
         "/setup",
         "/users",
-        "/installation",
-        "/assets",
-        "/assets/{asset_id}",
-        "/components",
-        "/components/{component_id}",
-        "/diagnosis/sessions",
-        "/diagnosis/sessions/export",
-        "/diagnosis/sessions/{conversation_id}",
-        "/diagnosis/sessions/{conversation_id}/outcome",
         "/chat",
         "/chat/sessions/{conversation_id}/outcome",
         "/chat/sessions",

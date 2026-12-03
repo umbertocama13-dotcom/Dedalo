@@ -1,8 +1,8 @@
 from typing import Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.schemas.assets import MAX_CODE_LENGTH, MAX_NAME_LENGTH, InstallationIn, InstallationOut
+from app.schemas.registry import MAX_CODE_LENGTH, MAX_NAME_LENGTH
 from app.schemas.auth import UserOut
 
 # Letters, digits, dot, dash and underscore: no spaces, so a username is never ambiguous to type.
@@ -41,44 +41,33 @@ class UserActiveIn(BaseModel):
 class SetupIn(BaseModel):
     """First-start setup: the first expert, the plant, and whether to load the sample data.
 
-    The plant is the header of the 3.0 knowledge base (its lines are created in the registry).
-    The line is still accepted for the 2.x interface, which needs plant and line together;
-    without a plant nothing is configured (API compatibility with clients that send only the expert).
+    The plant is the header of the knowledge base; lines, stations and components are created
+    afterwards in the registry. It is optional for API compatibility (a client that sends only
+    the expert): the expert can set it later in the registry.
     """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     username: str = Field(min_length=3, max_length=50, pattern=USERNAME_PATTERN)
     password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+    # The name predates the 3.0 sample data (registry and problems), kept for API compatibility.
     load_sample_diagnostics: bool = True
     plant_code: str | None = Field(default=None, min_length=1, max_length=MAX_CODE_LENGTH)
     plant_name: str | None = Field(default=None, min_length=1, max_length=MAX_NAME_LENGTH)
-    line_code: str | None = Field(default=None, min_length=1, max_length=MAX_CODE_LENGTH)
-    line_name: str | None = Field(default=None, min_length=1, max_length=MAX_NAME_LENGTH)
 
     @model_validator(mode="after")
-    def _installation_pairs(self) -> Self:
-        """Code and name go together; a line needs its plant."""
+    def _plant_pair(self) -> Self:
+        """Code and name of the plant go together."""
         if (self.plant_code is None) != (self.plant_name is None):
             raise ValueError("plant_code and plant_name must be given together")
-        if (self.line_code is None) != (self.line_name is None):
-            raise ValueError("line_code and line_name must be given together")
-        if self.line_code is not None and self.plant_code is None:
-            raise ValueError("line_code requires plant_code: plant and line go together")
         return self
-
-    def installation(self) -> InstallationIn | None:
-        """Returns plant and line as an InstallationIn, or None if they were not given."""
-        if self.line_code is None:
-            return None
-        return InstallationIn(
-            plant_code=self.plant_code, plant_name=self.plant_name, line_code=self.line_code, line_name=self.line_name
-        )
 
 
 class SetupStatus(BaseModel):
     """Whether the application still needs its first expert, and whether sample data can be loaded."""
 
     needs_setup: bool
-    # False on a server install (no SAMPLE_DIAGNOSTICS_CSV): the setup screen hides the option.
+    # False on a server install (no sample files): the setup screen hides the option.
     sample_diagnostics_available: bool = False
 
 
@@ -86,7 +75,5 @@ class SetupResult(BaseModel):
     """Outcome of the first-start setup."""
 
     user: UserOut
-    sample_diagnostics_loaded: int
-    # Problems of the 3.0 sample data (0 when not requested or not available).
+    # Problems of the sample data (0 when not requested).
     sample_problems_loaded: int = 0
-    installation: InstallationOut

@@ -68,7 +68,7 @@ def outcomes(settings: Settings, embedder: Embedder, candidates: dict[str, list[
 
 
 def ids(results: list[MatchResult]) -> list[int]:
-    return [result.candidate.diagnostic_id for result in results]
+    return [result.candidate.id for result in results]
 
 
 def of_kind(outcomes: list[Outcome], kind: str) -> list[Outcome]:
@@ -78,7 +78,7 @@ def of_kind(outcomes: list[Outcome], kind: str) -> list[Outcome]:
 def test_paraphrases_find_the_expected_problem(outcomes: list[Outcome]) -> None:
     matches = of_kind(outcomes, "match")
     found = [case["id"] for case, results in matches if set(case["expected"]) & set(ids(results))]
-    first = [case["id"] for case, results in matches if results and results[0].candidate.diagnostic_id in case["expected"]]
+    first = [case["id"] for case, results in matches if results and results[0].candidate.id in case["expected"]]
 
     assert len(matches) == 34
     assert len(found) >= 33, f"missed: {sorted({case['id'] for case, _ in matches} - set(found))}"

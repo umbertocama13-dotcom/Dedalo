@@ -66,7 +66,6 @@ def load_settings(paths: DesktopPaths, port: int = 0) -> Settings:
         sqlite_path=str(paths.database_file),
         embedding_backend="onnx",
         onnx_model_dir=str(paths.model_dir),
-        sample_diagnostics_csv=str(paths.sample_csv),
         sample_registry_csv=str(paths.sample_registry_csv),
         sample_problems_csv=str(paths.sample_problems_csv),
         app_host="127.0.0.1",
@@ -74,9 +73,4 @@ def load_settings(paths: DesktopPaths, port: int = 0) -> Settings:
         app_reload=False,
         # Frontend and API share the same address: no cross-origin requests to allow.
         cors_origins="",
-        # The .env correction of plant and line is a server-only tool: ignored on the desktop.
-        plant_code="",
-        plant_name="",
-        line_code="",
-        line_name="",
     )

@@ -1,6 +1,6 @@
 """Unit tests for the v1 fuzzy matcher, kept as evaluation baseline, without a database.
 
-Candidates mirror rows of database/seed.sql.
+Candidates mirror problems of the sample data.
 """
 
 import pytest
@@ -11,16 +11,8 @@ from app.services.matching.fuzzy_matcher import FuzzyMatcher, fuzzy_score
 CONVEYOR_SYMPTOM = "Il nastro trasportatore si ferma a intermittenza"
 
 
-def candidate(diagnostic_id: int, symptom: str, family_id: int | None = None, phase_id: int | None = None) -> MatchCandidate:
-    return MatchCandidate(
-        diagnostic_id=diagnostic_id,
-        symptom_description=symptom,
-        affected_component="Componente",
-        probable_cause="Causa",
-        recommended_solution="Soluzione",
-        family_id=family_id,
-        cycle_phase_id=phase_id,
-    )
+def candidate(problem_id: int, text: str) -> MatchCandidate:
+    return MatchCandidate(id=problem_id, text=text)
 
 
 @pytest.fixture
@@ -28,8 +20,8 @@ def candidates() -> list[MatchCandidate]:
     return [
         candidate(1, CONVEYOR_SYMPTOM),
         candidate(2, CONVEYOR_SYMPTOM),
-        candidate(11, "La pinza del robot non chiude completamente", family_id=1),
-        candidate(19, "Saldatura del film irregolare con grinze", family_id=2),
+        candidate(11, "La pinza del robot non chiude completamente"),
+        candidate(19, "Saldatura del film irregolare con grinze"),
     ]
 
 
@@ -39,7 +31,7 @@ def matcher() -> FuzzyMatcher:
 
 
 def ids(results: list[MatchResult]) -> list[int]:
-    return [result.candidate.diagnostic_id for result in results]
+    return [result.candidate.id for result in results]
 
 
 def test_fuzzy_score_range() -> None:
@@ -85,8 +77,8 @@ def test_partial_description_is_the_v1_limit(candidates: list[MatchCandidate]) -
     assert ids(FuzzyMatcher(threshold=0.6).match("pinza non chiude", candidates)) == [11]
 
 
-def test_ties_prefer_the_most_specific_scope_and_max_results_applies() -> None:
-    rows = [candidate(3, CONVEYOR_SYMPTOM), candidate(2, CONVEYOR_SYMPTOM, family_id=1), candidate(1, CONVEYOR_SYMPTOM, 1, 2)]
+def test_ties_prefer_the_lowest_id_and_max_results_applies() -> None:
+    rows = [candidate(3, CONVEYOR_SYMPTOM), candidate(2, CONVEYOR_SYMPTOM), candidate(1, CONVEYOR_SYMPTOM)]
 
     assert ids(FuzzyMatcher(threshold=0.8, max_results=2).match(CONVEYOR_SYMPTOM, rows)) == [1, 2]
 

@@ -21,16 +21,8 @@ def unit(angle_degrees: float) -> list[float]:
     return [math.cos(radians), math.sin(radians)]
 
 
-def candidate(diagnostic_id: int, symptom: str, family_id: int | None = None, phase_id: int | None = None) -> MatchCandidate:
-    return MatchCandidate(
-        diagnostic_id=diagnostic_id,
-        symptom_description=symptom,
-        affected_component="Componente",
-        probable_cause="Causa",
-        recommended_solution="Soluzione",
-        family_id=family_id,
-        cycle_phase_id=phase_id,
-    )
+def candidate(problem_id: int, text: str, details: str = "") -> MatchCandidate:
+    return MatchCandidate(id=problem_id, text=text, details=details)
 
 
 def matcher_for(fixed: dict[str, list[float]], threshold: float = 0.5, **kwargs: object) -> SemanticMatcher:
@@ -38,7 +30,7 @@ def matcher_for(fixed: dict[str, list[float]], threshold: float = 0.5, **kwargs:
 
 
 def ids(results: list[MatchResult]) -> list[int]:
-    return [result.candidate.diagnostic_id for result in results]
+    return [result.candidate.id for result in results]
 
 
 def test_results_above_threshold_are_ordered_by_score() -> None:
@@ -51,16 +43,11 @@ def test_results_above_threshold_are_ordered_by_score() -> None:
     assert results[0].score == pytest.approx(math.cos(math.radians(10)), abs=1e-4)
 
 
-def test_equal_scores_prefer_the_most_specific_scope_then_the_lowest_id() -> None:
-    matcher = matcher_for({"stesso sintomo": unit(0)})
-    candidates = [
-        candidate(4, "stesso sintomo"),
-        candidate(3, "stesso sintomo", family_id=1),
-        candidate(2, "stesso sintomo"),
-        candidate(1, "stesso sintomo", family_id=1, phase_id=2),
-    ]
+def test_equal_scores_prefer_the_lowest_id() -> None:
+    matcher = matcher_for({"stesso problema": unit(0)})
+    candidates = [candidate(4, "stesso problema"), candidate(2, "stesso problema"), candidate(3, "stesso problema")]
 
-    assert ids(matcher.match(QUERY, candidates)) == [1, 3, 2, 4]
+    assert ids(matcher.match(QUERY, candidates)) == [2, 3, 4]
 
 
 def test_max_results_keeps_only_the_best() -> None:
@@ -119,26 +106,8 @@ def test_invalid_configuration_is_rejected(threshold: float, max_results: int) -
         SemanticMatcher(EmbeddingCache(FakeEmbedder()), threshold=threshold, max_results=max_results)
 
 
-@pytest.mark.parametrize(
-    ("family_id", "phase_id", "scope"),
-    [(None, None, "generic"), (3, None, "family"), (3, 11, "phase")],
-)
-def test_candidate_scope(family_id: int | None, phase_id: int | None, scope: str) -> None:
-    assert candidate(1, "s", family_id=family_id, phase_id=phase_id).scope == scope
+def test_causes_and_solutions_are_never_compared() -> None:
+    # The details are for the LLM only: words found there must not make a problem match.
+    matcher = matcher_for({"pressa ferma": unit(80), "il cuscinetto è usurato": unit(0)})
 
-
-def test_candidate_can_be_built_from_a_repository_row() -> None:
-    # Keys returned by diagnostics_repository.list_candidates.
-    row = {
-        "diagnostic_id": 30,
-        "symptom_description": "Il pallet non arriva in posizione di lavoro",
-        "affected_component": "Sensore presenza pallet",
-        "probable_cause": "Sensore sporco.",
-        "recommended_solution": "Pulire il sensore.",
-        "family_id": 3,
-        "cycle_phase_id": 9,
-        "phase_number": 1,
-        "phase_name": "Ingresso pallet",
-    }
-
-    assert MatchCandidate(**row).scope == "phase"
+    assert matcher.match(QUERY, [candidate(1, "pressa ferma", details=QUERY)]) == []

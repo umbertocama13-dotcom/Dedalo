@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiError, chat, diagnose, getToken, importDiagnosticsCsv, listDiagnostics, listProblems, login, runSetup } from "./api.js";
+import { ApiError, chat, getToken, importProblemsCsv, listProblems, login, runSetup } from "./api.js";
 
 // fetch is the boundary towards the backend: it is the only thing simulated.
 function mockFetch(...responses) {
@@ -24,7 +24,7 @@ describe("request", () => {
     );
 
     await login("expert_demo", "expert123");
-    await listDiagnostics();
+    await listProblems();
 
     const [loginUrl, loginOptions] = fetchMock.mock.calls[0];
     expect(loginUrl).toBe("http://backend.test/auth/login");
@@ -36,22 +36,9 @@ describe("request", () => {
   it("drops empty filters from the query string", async () => {
     const fetchMock = mockFetch(jsonResponse(200, []));
 
-    await listDiagnostics({ familyId: 2, cyclePhaseId: null, search: "" });
+    await listProblems({ search: "", validationStatus: null });
 
-    expect(fetchMock.mock.calls[0][0]).toBe("http://backend.test/diagnostics?family_id=2");
-  });
-
-  it("sends the diagnosis turn with the backend field names", async () => {
-    const fetchMock = mockFetch(jsonResponse(200, { status: "no_match" }));
-
-    await diagnose({ familyId: 1, cyclePhaseId: 3, messages: [{ role: "operator", content: "x" }], excludedIds: [4] });
-
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-      family_id: 1,
-      cycle_phase_id: 3,
-      messages: [{ role: "operator", content: "x" }],
-      excluded_diagnostic_ids: [4],
-    });
+    expect(fetchMock.mock.calls[0][0]).toBe("http://backend.test/problems");
   });
 
   it("sends the chat turn with the backend field names", async () => {
@@ -90,14 +77,14 @@ describe("request", () => {
   it("turns an unreachable server into ApiError with status 0", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
 
-    await expect(listDiagnostics()).rejects.toMatchObject({ name: "ApiError", status: 0 });
+    await expect(listProblems()).rejects.toMatchObject({ name: "ApiError", status: 0 });
   });
 
   it("logs out on 401 and keeps the backend message", async () => {
     sessionStorage.setItem("dedalo_token", "expired");
     mockFetch(jsonResponse(401, { detail: "Invalid or expired token" }));
 
-    const error = await listDiagnostics().catch((caught) => caught);
+    const error = await listProblems().catch((caught) => caught);
 
     expect(error).toBeInstanceOf(ApiError);
     expect(error.message).toBe("Invalid or expired token");
@@ -110,8 +97,8 @@ describe("request", () => {
       jsonResponse(400, { detail: { errors: [{ row: 2, message: "bad" }] } }),
     );
 
-    await expect(listDiagnostics()).rejects.toThrow("too short; required");
-    const error = await importDiagnosticsCsv(new File(["a"], "kb.csv"), { dryRun: true }).catch((caught) => caught);
+    await expect(listProblems()).rejects.toThrow("too short; required");
+    const error = await importProblemsCsv(new File(["a"], "problemi.csv"), { dryRun: true }).catch((caught) => caught);
     expect(error.message).toBe("Il file contiene errori: nessuna riga è stata salvata.");
     expect(error.detail).toEqual({ errors: [{ row: 2, message: "bad" }] });
   });

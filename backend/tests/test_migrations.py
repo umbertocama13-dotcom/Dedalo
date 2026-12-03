@@ -56,100 +56,6 @@ EXPECTED_COLUMNS = {
         ("created_at", False),
         ("is_active", False),
     ],
-    "product_families": [("id", False), ("family_name", False), ("description", True)],
-    "cycle_phases": [("id", False), ("family_id", False), ("phase_number", False), ("phase_name", False)],
-    "diagnostics": [
-        ("id", False),
-        ("symptom_description", False),
-        ("affected_component", False),
-        ("probable_cause", False),
-        ("recommended_solution", False),
-        ("family_id", True),
-        ("cycle_phase_id", True),
-        ("created_by", False),
-        ("created_at", False),
-        ("updated_at", False),
-        ("component_id", True),
-        ("updated_by", True),
-        ("validation_status", False),
-    ],
-    "diagnostics_history": [
-        ("id", False),
-        ("diagnostic_id", False),
-        ("operation", False),
-        ("changed_by", True),
-        ("changed_at", False),
-        ("symptom_description", False),
-        ("affected_component", False),
-        ("probable_cause", False),
-        ("recommended_solution", False),
-        ("family_id", True),
-        ("cycle_phase_id", True),
-        ("component_id", True),
-        ("validation_status", False),
-    ],
-    "assets": [
-        ("id", False),
-        ("parent_id", True),
-        ("asset_type", False),
-        ("code", False),
-        ("name", False),
-        ("is_active", False),
-        ("created_at", False),
-        ("updated_at", False),
-    ],
-    "legacy_components": [
-        ("id", False),
-        ("asset_id", True),
-        ("code", False),
-        ("name", False),
-        ("is_active", False),
-        ("created_at", False),
-        ("updated_at", False),
-    ],
-    "diagnosis_sessions": [
-        ("id", False),
-        ("conversation_id", False),
-        ("user_id", True),
-        ("family_id", True),
-        ("cycle_phase_id", True),
-        ("station_asset_id", True),
-        ("machine_asset_id", True),
-        ("started_at", False),
-        ("last_status", False),
-        ("last_confidence", True),
-        ("outcome", False),
-        ("resolved_diagnostic_id", True),
-        ("outcome_note", True),
-        ("outcome_updated_at", True),
-        ("closed_at", True),
-    ],
-    "diagnosis_turns": [
-        ("id", False),
-        ("session_id", False),
-        ("turn_index", False),
-        ("operator_text", False),
-        ("status", False),
-        ("confidence", True),
-        ("mode", False),
-        ("ai_fallback", False),
-        ("hypotheses_json", False),
-        ("unknown_probability", True),
-        ("created_at", False),
-    ],
-    "usage_counters": [
-        ("id", False),
-        ("stat_date", False),
-        ("family_id", False),
-        ("cycle_phase_id", False),
-        ("line_asset_id", False),
-        ("station_asset_id", False),
-        ("outcome", False),
-        ("last_status", False),
-        ("last_confidence", False),
-        ("resolved_diagnostic_id", False),
-        ("session_count", False),
-    ],
     # --- 0007: registry and problems ---
     "plant": [("id", False), ("code", False), ("name", False), ("created_at", False), ("updated_at", False)],
     "production_lines": [
@@ -296,36 +202,6 @@ NEW_TABLES_CHILD_FIRST = (
 )
 # name -> (table, columns, referred table, referred columns, ON DELETE, ON UPDATE)
 EXPECTED_FOREIGN_KEYS = {
-    "fk_cycle_phases_family": ("cycle_phases", ["family_id"], "product_families", ["id"], "RESTRICT", "CASCADE"),
-    "fk_diagnostics_family": ("diagnostics", ["family_id"], "product_families", ["id"], "RESTRICT", "RESTRICT"),
-    "fk_diagnostics_phase_family": (
-        "diagnostics",
-        ["cycle_phase_id", "family_id"],
-        "cycle_phases",
-        ["id", "family_id"],
-        "RESTRICT",
-        "RESTRICT",
-    ),
-    "fk_diagnostics_created_by": ("diagnostics", ["created_by"], "users", ["id"], "RESTRICT", "CASCADE"),
-    "fk_diagnostics_component": ("diagnostics", ["component_id"], "legacy_components", ["id"], "RESTRICT", "RESTRICT"),
-    "fk_assets_parent": ("assets", ["parent_id"], "assets", ["id"], "RESTRICT", "RESTRICT"),
-    "fk_components_asset": ("legacy_components", ["asset_id"], "assets", ["id"], "RESTRICT", "RESTRICT"),
-    "fk_diagnosis_sessions_user": ("diagnosis_sessions", ["user_id"], "users", ["id"], "SET NULL", "CASCADE"),
-    "fk_diagnosis_sessions_family": ("diagnosis_sessions", ["family_id"], "product_families", ["id"], "RESTRICT", "RESTRICT"),
-    "fk_diagnosis_sessions_phase": ("diagnosis_sessions", ["cycle_phase_id"], "cycle_phases", ["id"], "RESTRICT", "RESTRICT"),
-    "fk_diagnosis_sessions_station": ("diagnosis_sessions", ["station_asset_id"], "assets", ["id"], "RESTRICT", "RESTRICT"),
-    "fk_diagnosis_sessions_machine": ("diagnosis_sessions", ["machine_asset_id"], "assets", ["id"], "RESTRICT", "RESTRICT"),
-    "fk_diagnosis_sessions_resolved": (
-        "diagnosis_sessions",
-        ["resolved_diagnostic_id"],
-        "diagnostics",
-        ["id"],
-        "SET NULL",
-        "CASCADE",
-    ),
-    "fk_diagnostics_updated_by": ("diagnostics", ["updated_by"], "users", ["id"], "RESTRICT", "CASCADE"),
-    "fk_diagnostics_history_user": ("diagnostics_history", ["changed_by"], "users", ["id"], "SET NULL", "CASCADE"),
-    "fk_diagnosis_turns_session": ("diagnosis_turns", ["session_id"], "diagnosis_sessions", ["id"], "CASCADE", "CASCADE"),
     # --- 0007 ---
     "fk_stations_line": ("stations", ["line_id"], "production_lines", ["id"], "RESTRICT", "RESTRICT"),
     "fk_components_station": ("components", ["station_id", "line_id"], "stations", ["id", "line_id"], "RESTRICT", "RESTRICT"),
@@ -370,27 +246,6 @@ EXPECTED_FOREIGN_KEYS = {
 }
 EXPECTED_UNIQUE_CONSTRAINTS = {
     "uq_users_username": ("users", ["username"]),
-    "uq_product_families_name": ("product_families", ["family_name"]),
-    "uq_cycle_phases_family_number": ("cycle_phases", ["family_id", "phase_number"]),
-    "uq_cycle_phases_id_family": ("cycle_phases", ["id", "family_id"]),
-    "uq_assets_code": ("assets", ["code"]),
-    "uq_components_code": ("legacy_components", ["code"]),
-    "uq_diagnosis_sessions_conversation": ("diagnosis_sessions", ["conversation_id"]),
-    "uq_diagnosis_turns_session_index": ("diagnosis_turns", ["session_id", "turn_index"]),
-    "uq_usage_counters_dimensions": (
-        "usage_counters",
-        [
-            "stat_date",
-            "family_id",
-            "cycle_phase_id",
-            "line_asset_id",
-            "station_asset_id",
-            "outcome",
-            "last_status",
-            "last_confidence",
-            "resolved_diagnostic_id",
-        ],
-    ),
     # --- 0007 ---
     "uq_production_lines_code": ("production_lines", ["code"]),
     "uq_stations_line_code": ("stations", ["line_id", "code"]),
@@ -427,22 +282,6 @@ EXPECTED_UNIQUE_CONSTRAINTS = {
     ),
 }
 EXPECTED_INDEXES = {
-    "idx_diagnostics_context": ("diagnostics", ["family_id", "cycle_phase_id"]),
-    "idx_diagnostics_phase_family": ("diagnostics", ["cycle_phase_id", "family_id"]),
-    "idx_diagnostics_created_by": ("diagnostics", ["created_by"]),
-    "idx_diagnostics_component": ("diagnostics", ["component_id"]),
-    "idx_assets_parent": ("assets", ["parent_id"]),
-    "idx_components_asset": ("legacy_components", ["asset_id"]),
-    "idx_diagnosis_sessions_started": ("diagnosis_sessions", ["started_at"]),
-    "idx_diagnosis_sessions_user": ("diagnosis_sessions", ["user_id"]),
-    "idx_diagnosis_sessions_family": ("diagnosis_sessions", ["family_id"]),
-    "idx_diagnosis_sessions_phase": ("diagnosis_sessions", ["cycle_phase_id"]),
-    "idx_diagnosis_sessions_station": ("diagnosis_sessions", ["station_asset_id"]),
-    "idx_diagnosis_sessions_machine": ("diagnosis_sessions", ["machine_asset_id"]),
-    "idx_diagnosis_sessions_resolved": ("diagnosis_sessions", ["resolved_diagnostic_id"]),
-    "idx_diagnostics_updated_by": ("diagnostics", ["updated_by"]),
-    "idx_diagnostics_history_diagnostic": ("diagnostics_history", ["diagnostic_id"]),
-    "idx_diagnostics_history_user": ("diagnostics_history", ["changed_by"]),
     # --- 0007 ---
     "idx_components_station_line": ("components", ["station_id", "line_id"]),
     "idx_model_variants_model": ("model_variants", ["model_id"]),
@@ -467,13 +306,6 @@ EXPECTED_INDEXES = {
 }
 EXPECTED_CHECKS = {
     ("users", "chk_users_role"),
-    ("diagnostics", "chk_diagnostics_phase_requires_family"),
-    ("assets", "chk_assets_type"),
-    ("diagnosis_sessions", "chk_diagnosis_sessions_outcome"),
-    ("diagnosis_sessions", "chk_diagnosis_sessions_status"),
-    ("diagnosis_sessions", "chk_diagnosis_sessions_confidence"),
-    ("diagnostics", "chk_diagnostics_validation_status"),
-    ("diagnostics_history", "chk_diagnostics_history_operation"),
     # --- 0007 ---
     ("stations", "chk_stations_position"),
     ("problems", "chk_problems_validation_status"),
@@ -485,27 +317,10 @@ EXPECTED_CHECKS = {
     ("chat_sessions", "chk_chat_sessions_status"),
     ("chat_sessions", "chk_chat_sessions_confidence"),
 }
-# MySQL needs no CHECK here: the column is SMALLINT UNSIGNED.
-EXPECTED_SQLITE_ONLY_CHECKS = {("cycle_phases", "chk_cycle_phases_phase_number")}
+# CHECK constraints that exist only on SQLite (none since the 2.x tables were dropped by 0009).
+EXPECTED_SQLITE_ONLY_CHECKS: set[tuple[str, str]] = set()
 
-INSERT_DIAGNOSTIC = text(
-    "INSERT INTO diagnostics (symptom_description, affected_component, probable_cause, "
-    "recommended_solution, family_id, cycle_phase_id, created_by) "
-    "VALUES ('s', 'c', 'p', 'r', :family_id, :cycle_phase_id, :created_by)"
-)
 INSERT_USER = text("INSERT INTO users (username, password_hash, role) VALUES (:username, 'x', :role)")
-# Ids from the legacy seed: phase 1 belongs to family 1, phase 7 to family 2, phase 11 to family 3.
-INCOHERENT_DIAGNOSTICS = {
-    "phase-without-family": {"family_id": None, "cycle_phase_id": 1, "created_by": 1},
-    "phase-of-another-family": {"family_id": 1, "cycle_phase_id": 7, "created_by": 1},
-    "unknown-family": {"family_id": 99, "cycle_phase_id": None, "created_by": 1},
-    "unknown-author": {"family_id": None, "cycle_phase_id": None, "created_by": 99},
-}
-COHERENT_DIAGNOSTICS = [
-    {"family_id": None, "cycle_phase_id": None, "created_by": 1},
-    {"family_id": 3, "cycle_phase_id": None, "created_by": 1},
-    {"family_id": 3, "cycle_phase_id": 11, "created_by": 1},
-]
 
 
 # --- Helpers ----------------------------------------------------------------------------
@@ -540,6 +355,12 @@ def _legacy_rows(engine: Engine) -> dict[str, list[tuple[Any, ...]]]:
             ]
             for table in LEGACY_TABLES
         }
+
+
+def _user_rows(engine: Engine) -> list[tuple[Any, ...]]:
+    """Reads the users with their v2 columns: the only 2.x data kept by the upgrade (0009)."""
+    with engine.connect() as connection:
+        return [tuple(row) for row in connection.execute(text(f"SELECT {', '.join(sorted(LEGACY_V2_COLUMNS['users']))} FROM users ORDER BY id"))]
 
 
 def _all_rows(engine: Engine) -> dict[str, list[tuple[Any, ...]]]:
@@ -785,11 +606,9 @@ def _assert_mysql_rules(engine: Engine) -> None:
 
     users = {column["name"]: column for column in inspector.get_columns("users")}
     assert repr(users["role"]["type"]) == "VARCHAR(collation='utf8mb4_unicode_ci', length=10)"
-    phases = {column["name"]: column for column in inspector.get_columns("cycle_phases")}
-    assert repr(phases["phase_number"]["type"]) == "SMALLINT(unsigned=True)"
-    diagnostics = {column["name"]: column for column in inspector.get_columns("diagnostics")}
-    assert diagnostics["created_at"]["default"] == "CURRENT_TIMESTAMP"
-    assert diagnostics["updated_at"]["default"] == "CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
+    problems = {column["name"]: column for column in inspector.get_columns("problems")}
+    assert problems["created_at"]["default"] == "CURRENT_TIMESTAMP"
+    assert problems["updated_at"]["default"] == "CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
 
 
 def _assert_sqlite_rules(engine: Engine) -> None:
@@ -801,7 +620,7 @@ def _assert_sqlite_rules(engine: Engine) -> None:
 
     assert all(table_facts["autoincrement"] for table_facts in facts.values())
     assert ("", 1, "u", [("username", "NOCASE")]) in facts["users"]["indexes"]
-    assert ("", 1, "u", [("family_name", "NOCASE")]) in facts["product_families"]["indexes"]
+    assert ("", 1, "u", [("name", "NOCASE")]) in facts["product_models"]["indexes"]
 
 
 def test_unknown_role_is_rejected_on_a_new_database(new_engine: Engine) -> None:
@@ -835,7 +654,7 @@ def test_baseline_revision_reproduces_the_legacy_schema(settings: Settings, empt
     assert _native_schema(empty_engine) == baseline
 
 
-def test_legacy_database_is_adopted_without_losing_rows(legacy_engine: Engine) -> None:
+def test_legacy_database_is_adopted_keeping_its_users(legacy_engine: Engine) -> None:
     rows_before = _legacy_rows(legacy_engine)
     assert {table: len(rows) for table, rows in rows_before.items()} == {
         "cycle_phases": 12,
@@ -847,7 +666,9 @@ def test_legacy_database_is_adopted_without_losing_rows(legacy_engine: Engine) -
     upgrade_database(legacy_engine)
 
     assert _current_revision(legacy_engine) == _head_revision()
-    assert _legacy_rows(legacy_engine) == rows_before
+    assert _user_rows(legacy_engine) == rows_before["users"]
+    # The 2.x knowledge base is dropped by 0009: it is replaced by the registry and the problems.
+    assert not (set(LEGACY_TABLES) - {"users"}) & set(inspect(legacy_engine).get_table_names())
 
 
 def test_adopted_database_has_the_schema_of_a_new_one(settings: Settings, empty_engine: Engine) -> None:
@@ -872,13 +693,6 @@ def test_upgrading_an_adopted_database_again_changes_nothing(adopted_engine: Eng
 
 def test_adopted_database_still_enforces_its_constraints(settings: Settings, adopted_engine: Engine) -> None:
     with adopted_engine.connect() as connection:
-        rejected = {
-            name for name, values in INCOHERENT_DIAGNOSTICS.items() if _is_rejected(connection, INSERT_DIAGNOSTIC, values)
-        }
-        assert rejected == set(INCOHERENT_DIAGNOSTICS)
-        for values in COHERENT_DIAGNOSTICS:
-            connection.execute(INSERT_DIAGNOSTIC, values)
-
         assert _is_rejected(connection, INSERT_USER, {"username": "nuovo", "role": "admin"})
         # Usernames stay unique regardless of case (table collation on MySQL, NOCASE on SQLite).
         assert _is_rejected(connection, INSERT_USER, {"username": "EXPERT_DEMO", "role": "operator"})
@@ -888,21 +702,17 @@ def test_adopted_database_still_enforces_its_constraints(settings: Settings, ado
 
 def test_adopted_database_never_hands_out_a_deleted_id_again(legacy_engine: Engine) -> None:
     # Recreating a SQLite table would restart its counter from the highest id still present
-    # (users: the last row is deleted) or from zero (diagnostics: every row is deleted).
+    # (the last user is deleted before the upgrade).
     with legacy_engine.begin() as connection:
         connection.execute(INSERT_USER, {"username": "temporaneo", "role": "operator"})
         last_user_id = connection.execute(text("SELECT MAX(id) FROM users")).scalar_one()
-        last_diagnostic_id = connection.execute(text("SELECT MAX(id) FROM diagnostics")).scalar_one()
         connection.execute(text("DELETE FROM users WHERE id = :id"), {"id": last_user_id})
-        connection.execute(text("DELETE FROM diagnostics"))
 
     upgrade_database(legacy_engine)
 
     with legacy_engine.begin() as connection:
         connection.execute(INSERT_USER, {"username": "nuovo", "role": "operator"})
-        connection.execute(INSERT_DIAGNOSTIC, COHERENT_DIAGNOSTICS[0])
         assert connection.execute(text("SELECT MAX(id) FROM users")).scalar_one() == last_user_id + 1
-        assert connection.execute(text("SELECT MAX(id) FROM diagnostics")).scalar_one() == last_diagnostic_id + 1
 
 
 # --- 0007: registry and problems ----------------------------------------------------------
@@ -1019,7 +829,7 @@ def test_new_database_has_no_plant_until_the_installation(new_engine: Engine) ->
         assert connection.execute(text("SELECT COUNT(*) FROM plant")).scalar_one() == 0
 
 
-def test_database_of_version_2_1_keeps_plant_and_old_rows(settings: Settings, empty_engine: Engine) -> None:
+def test_database_of_version_2_1_keeps_users_and_plant(settings: Settings, empty_engine: Engine) -> None:
     upgrade_database(empty_engine, revision="0006_users_active")
     with empty_engine.begin() as connection:
         user = _insert(connection, "INSERT INTO users (username, password_hash, role) VALUES ('esperto', 'x', 'expert')")
@@ -1038,9 +848,9 @@ def test_database_of_version_2_1_keeps_plant_and_old_rows(settings: Settings, em
 
     with empty_engine.connect() as connection:
         assert connection.execute(text("SELECT code, name FROM plant")).all() == [("STAB1", "Stabilimento Nord")]
-        assert connection.execute(text("SELECT id, code FROM legacy_components")).all() == [(component, "C1")]
-        assert connection.execute(text("SELECT component_id FROM diagnostics")).scalar_one() == component
-        # The old line is not carried over: the new registry starts empty.
+        assert connection.execute(text("SELECT id FROM users")).scalars().all() == [user]
+        # The 2.x tables are dropped by 0009, the old line is not carried over: the registry starts empty.
+        assert not {"assets", "legacy_components", "diagnostics"} & set(inspect(connection).get_table_names())
         assert connection.execute(text("SELECT COUNT(*) FROM production_lines")).scalar_one() == 0
         if settings.db_backend == "sqlite":
             assert connection.execute(text("PRAGMA foreign_key_check")).all() == []
@@ -1071,25 +881,30 @@ def test_database_that_is_not_v2_is_refused_and_left_untouched(legacy_engine: En
     assert _describe(legacy_engine) == before
 
 
-def test_sqlite_database_with_broken_references_is_refused_and_rolled_back(sqlite_legacy_engine: Engine) -> None:
-    # A plain sqlite3 connection does not enforce foreign keys: the only way to store an orphan row.
-    raw = sqlite3.connect(sqlite_legacy_engine.url.database)
-    raw.execute(
-        "INSERT INTO diagnostics (symptom_description, affected_component, probable_cause, recommended_solution, created_by) "
-        "VALUES ('s', 'c', 'p', 'r', 99)"
-    )
-    raw.commit()
-    raw.close()
-    before = _describe(sqlite_legacy_engine)
+def test_sqlite_database_with_broken_references_is_refused_and_rolled_back(tmp_path: Path) -> None:
+    # A database stopped at 0008 with an orphan station: 0009 runs in the same transaction as the
+    # foreign key check, so the whole upgrade must be refused and leave the file as it was.
+    settings = get_settings().model_copy(update={"db_backend": "sqlite", "sqlite_path": str(tmp_path / "orphan.db")})
+    engine = create_db_engine(settings)
+    try:
+        upgrade_database(engine, revision="0008_chat_log")
+        # A plain sqlite3 connection does not enforce foreign keys: the only way to store an orphan row.
+        raw = sqlite3.connect(engine.url.database)
+        raw.execute("INSERT INTO stations (line_id, code, name, position) VALUES (99, 'ST01', 'Orfana', 10)")
+        raw.commit()
+        raw.close()
+        before = _describe(engine)
 
-    with pytest.raises(UnsupportedDatabaseError, match="foreign_key_check"):
-        upgrade_database(sqlite_legacy_engine)
+        with pytest.raises(UnsupportedDatabaseError, match="foreign_key_check"):
+            upgrade_database(engine)
 
-    # One transaction: neither the version table nor the recreated tables were kept.
-    assert VERSION_TABLE not in inspect(sqlite_legacy_engine).get_table_names()
-    assert _describe(sqlite_legacy_engine) == before
-    with sqlite_legacy_engine.connect() as connection:
-        assert connection.execute(text("PRAGMA foreign_keys")).scalar_one() == 1
+        # One transaction: the 2.x tables dropped by 0009 are still there, the revision unchanged.
+        assert _current_revision(engine) == "0008_chat_log"
+        assert _describe(engine) == before
+        with engine.connect() as connection:
+            assert connection.execute(text("PRAGMA foreign_keys")).scalar_one() == 1
+    finally:
+        engine.dispose()
 
 
 # --- Command line -------------------------------------------------------------------------
@@ -1140,7 +955,7 @@ def test_migrate_script_adopts_a_legacy_database_where_bare_alembic_fails(
         get_settings.cache_clear()
 
     assert _current_revision(sqlite_legacy_engine) == _head_revision()
-    assert _legacy_rows(sqlite_legacy_engine) == rows_before
+    assert _user_rows(sqlite_legacy_engine) == rows_before["users"]
 
 
 def test_migrate_script_refuses_a_v1_database_with_exit_code_1(

@@ -30,7 +30,7 @@ from tests.memory_guard import MEMORY_WARNING, available_memory_mb, low_memory_m
 from tests.mysql_setup import drop_mysql_test_tables, run_mysql_test_scripts
 
 DATABASE_DIR = Path(__file__).resolve().parents[2] / "database"
-SEED_SCRIPTS = ("seed_catalog.sql", "seed.sql")
+SEED_SCRIPTS = ("seed.sql",)
 
 EXPERT_ID = 1
 OPERATOR_ID = 2
@@ -88,7 +88,6 @@ def settings(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFa
             "probability_unknown_score": 0.60,
             "max_candidates": 5,
             "max_llm_questions": 3,
-            "sample_diagnostics_csv": str(DATABASE_DIR / "sample_diagnostics.csv"),
             "sample_registry_csv": str(DATABASE_DIR / "sample_registry.csv"),
             "sample_problems_csv": str(DATABASE_DIR / "sample_problems.csv"),
         }

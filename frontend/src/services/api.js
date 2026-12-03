@@ -76,7 +76,8 @@ async function request(path, { method = "GET", json, form, formData, params, asB
     body = JSON.stringify(json);
   }
 
-  const query = params ? `?${new URLSearchParams(params)}` : "";
+  const search = params ? String(new URLSearchParams(params)) : "";
+  const query = search ? `?${search}` : "";
   let response;
   try {
     response = await fetch(`${API_BASE_URL}${path}${query}`, { method, headers, body });
@@ -160,44 +161,6 @@ export function getUpdateStatus() {
   return request("/app/update/status");
 }
 
-/** Plant and line of the installation: { configured, plant, line }. */
-export function getInstallation() {
-  return request("/installation");
-}
-
-/** Sets plant and line once (expert): { plant_code, plant_name, line_code, line_name }. */
-export function setInstallation(installation) {
-  return request("/installation", { method: "POST", json: installation });
-}
-
-/** Every asset of the hierarchy (plant, line, stations, machines), inactive ones included. */
-export function listAssets() {
-  return request("/assets");
-}
-
-/** Creates a station (parent: the line) or a machine (parent: a station). */
-export function createAsset(asset) {
-  return request("/assets", { method: "POST", json: asset });
-}
-
-/** Replaces parent, code, name and is_active of a station or machine. */
-export function updateAsset(id, asset) {
-  return request(`/assets/${id}`, { method: "PUT", json: asset });
-}
-
-export function listComponents() {
-  return request("/components");
-}
-
-/** Creates a component of a machine (asset_id) or a generic one (asset_id null). */
-export function createComponent(component) {
-  return request("/components", { method: "POST", json: component });
-}
-
-export function updateComponent(id, component) {
-  return request(`/components/${id}`, { method: "PUT", json: component });
-}
-
 export function listUsers() {
   return request("/users");
 }
@@ -214,153 +177,6 @@ export function resetUserPassword(id, password) {
 /** Activates or deactivates a user (expert); users are never deleted. */
 export function setUserActive(id, isActive) {
   return request(`/users/${id}/active`, { method: "PUT", json: { is_active: isActive } });
-}
-
-export function getFamilies() {
-  return request("/families");
-}
-
-export function getPhases(familyId) {
-  return request(`/families/${familyId}/phases`);
-}
-
-export function createFamily(family) {
-  return request("/families", { method: "POST", json: family });
-}
-
-export function updateFamily(id, family) {
-  return request(`/families/${id}`, { method: "PUT", json: family });
-}
-
-/** 409 if the family is in use (phases, diagnostics or logged searches). */
-export function deleteFamily(id) {
-  return request(`/families/${id}`, { method: "DELETE" });
-}
-
-export function createPhase(familyId, phase) {
-  return request(`/families/${familyId}/phases`, { method: "POST", json: phase });
-}
-
-export function updatePhase(familyId, phaseId, phase) {
-  return request(`/families/${familyId}/phases/${phaseId}`, { method: "PUT", json: phase });
-}
-
-/** 409 if the phase is in use (diagnostics or logged searches). */
-export function deletePhase(familyId, phaseId) {
-  return request(`/families/${familyId}/phases/${phaseId}`, { method: "DELETE" });
-}
-
-/**
- * One turn of the diagnosis conversation. The backend keeps no state: the whole
- * history and the hypotheses excluded by the operator are sent every time.
- */
-export function diagnose({ conversationId, familyId, cyclePhaseId, stationId, machineId, messages, excludedIds }) {
-  return request("/diagnosis", {
-    method: "POST",
-    json: {
-      // null = "all families": only the generic diagnostics are searched.
-      family_id: familyId,
-      cycle_phase_id: cyclePhaseId,
-      station_asset_id: stationId,
-      machine_asset_id: machineId,
-      messages,
-      excluded_diagnostic_ids: excludedIds,
-      conversation_id: conversationId,
-    },
-  });
-}
-
-// Filters shared by the report calls: { dateFrom, dateTo, familyId, stationId, machineId }.
-function reportParams({ dateFrom, dateTo, familyId, stationId, machineId } = {}) {
-  return withoutEmptyValues({
-    date_from: dateFrom,
-    date_to: dateTo,
-    family_id: familyId,
-    station_asset_id: stationId,
-    machine_asset_id: machineId,
-  });
-}
-
-/** Usage indicators: consultations, outcomes, "no match" share, most and never used diagnoses. */
-export function getUsageReport(filters) {
-  const { machineId: _ignored, ...withoutMachine } = filters ?? {};
-  return request("/reports/usage", { params: reportParams(withoutMachine) });
-}
-
-/** Logged searches with their turns; onlyUnanswered = only "no match" or low confidence. */
-export function listLoggedSessions(filters, { onlyUnanswered }) {
-  return request(onlyUnanswered ? "/reports/unanswered" : "/diagnosis/sessions", { params: reportParams(filters) });
-}
-
-/** Resolves to { blob, filename }: one line per turn, to keep the texts before deleting. */
-export function exportLoggedSessions(filters) {
-  const { dateFrom, dateTo } = filters ?? {};
-  return request("/diagnosis/sessions/export", { params: reportParams({ dateFrom, dateTo }), asBlob: true });
-}
-
-/** Deletes a logged search after adding it to the usage counters. */
-export function discardSession(conversationId) {
-  return request(`/diagnosis/sessions/${conversationId}`, { method: "DELETE" });
-}
-
-/** Stores (or overwrites) how a logged conversation ended. */
-export function saveOutcome(conversationId, outcome) {
-  return request(`/diagnosis/sessions/${conversationId}/outcome`, { method: "POST", json: outcome });
-}
-
-export function listDiagnostics({ familyId, cyclePhaseId, search, validationStatus } = {}) {
-  return request("/diagnostics", {
-    params: withoutEmptyValues({
-      family_id: familyId,
-      cycle_phase_id: cyclePhaseId,
-      search,
-      validation_status: validationStatus,
-    }),
-  });
-}
-
-/** With sourceConversationId the logged search it comes from is deleted in the same transaction. */
-export function createDiagnostic(diagnostic, { sourceConversationId } = {}) {
-  return request("/diagnostics", {
-    method: "POST",
-    json: diagnostic,
-    params: sourceConversationId ? { source_conversation_id: sourceConversationId } : undefined,
-  });
-}
-
-/** Marks a draft as validated, so the chat proposes it. */
-export function validateDiagnostic(id) {
-  return request(`/diagnostics/${id}/validate`, { method: "POST" });
-}
-
-/** Every change of a diagnostic, oldest first (also after it was deleted). */
-export function getDiagnosticHistory(id) {
-  return request(`/diagnostics/${id}/history`);
-}
-
-export function updateDiagnostic(id, diagnostic) {
-  return request(`/diagnostics/${id}`, { method: "PUT", json: diagnostic });
-}
-
-export function deleteDiagnostic(id) {
-  return request(`/diagnostics/${id}`, { method: "DELETE" });
-}
-
-/** Resolves to { blob, filename }. */
-export function exportDiagnosticsCsv() {
-  return request("/diagnostics/export", { asBlob: true });
-}
-
-/** Resolves to { blob, filename }. */
-export function downloadImportTemplate() {
-  return request("/diagnostics/import-template", { asBlob: true });
-}
-
-/** With dryRun true nothing is written: the report shows what would change. */
-export function importDiagnosticsCsv(file, { dryRun }) {
-  const formData = new FormData();
-  formData.append("file", file);
-  return request("/diagnostics/import", { method: "POST", formData, params: { dry_run: String(dryRun) } });
 }
 
 // --- Registry (3.0): plant, production lines, stations, components, models, variants ---------------

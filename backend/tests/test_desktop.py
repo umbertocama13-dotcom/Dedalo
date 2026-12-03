@@ -43,8 +43,6 @@ LEGACY_DIR = Path(__file__).resolve().parent / "fixtures" / "legacy_v2"
 def test_development_resources_are_the_repository_files(paths: DesktopPaths) -> None:
     assert (paths.migrations_dir / "env.py").is_file()
     assert list((paths.migrations_dir / "versions").glob("0001_*.py"))
-    assert paths.catalog_seed.is_file()
-    assert paths.sample_csv.is_file()
     assert paths.sample_registry_csv.is_file()
     assert paths.sample_problems_csv.is_file()
 
@@ -107,22 +105,22 @@ def test_only_one_instance_holds_the_lock(tmp_path: Path) -> None:
 # --- Database ---------------------------------------------------------------------------
 
 
-def test_first_start_creates_catalog_without_users_and_never_recreates(paths: DesktopPaths) -> None:
+def test_first_start_creates_an_empty_database_and_never_recreates_it(paths: DesktopPaths) -> None:
     ensure_env_file(paths.env_file)
     settings = load_settings(paths)
 
     assert prepare_database(paths, settings) is True
     engine = create_engine(f"sqlite:///{paths.database_file}")
     with engine.begin() as connection:
-        assert connection.execute(text("SELECT COUNT(*) FROM product_families")).scalar_one() == 3
         assert connection.execute(text("SELECT COUNT(*) FROM users")).scalar_one() == 0
-        connection.execute(text("DELETE FROM cycle_phases WHERE id = 12"))
+        assert connection.execute(text("SELECT COUNT(*) FROM production_lines")).scalar_one() == 0
+        connection.execute(text("INSERT INTO production_lines (code, name) VALUES ('L01', 'Linea 1')"))
     engine.dispose()
 
     assert prepare_database(paths, settings) is False
     engine = create_engine(f"sqlite:///{paths.database_file}")
     with engine.connect() as connection:
-        assert connection.execute(text("SELECT COUNT(*) FROM cycle_phases")).scalar_one() == 11
+        assert connection.execute(text("SELECT COUNT(*) FROM production_lines")).scalar_one() == 1
     engine.dispose()
     assert not paths.database_file.with_suffix(".creating").exists()
 
@@ -153,8 +151,9 @@ def test_legacy_database_is_backed_up_then_adopted_without_losing_data(
     assert str(backup) in caplog.text
     assert current_revision(paths.database_file) == head_revision(paths)
     with sqlite3.connect(paths.database_file) as connection:
-        assert connection.execute("SELECT COUNT(*) FROM diagnostics").fetchone()[0] == 36
+        # The 2.x knowledge base is gone (migration 0009), the users stay.
         assert connection.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 2
+        assert connection.execute("SELECT name FROM sqlite_master WHERE name = 'diagnostics'").fetchone() is None
 
     # Next start: already at the latest revision, so no second copy.
     prepare_database(paths, load_settings(paths))
@@ -269,12 +268,7 @@ def test_server_starts_serves_frontend_and_api_then_stops(tmp_path: Path) -> Non
     repository = resource_dir()
     resources = tmp_path / "resources"
     (resources / "database").mkdir(parents=True)
-    for relative in (
-        "database/seed_catalog.sql",
-        "database/sample_diagnostics.csv",
-        "database/sample_registry.csv",
-        "database/sample_problems.csv",
-    ):
+    for relative in ("database/sample_registry.csv", "database/sample_problems.csv"):
         (resources / relative).write_bytes((repository / relative).read_bytes())
     # Same layout as the bundle built by dedalo.spec: only the migration files, no caches.
     shutil.copytree(
@@ -291,8 +285,7 @@ def test_server_starts_serves_frontend_and_api_then_stops(tmp_path: Path) -> Non
         assert httpx.get(f"{url}setup/status").json() == {"needs_setup": True, "sample_diagnostics_available": True}
         assert httpx.get(f"{url}chat").text == "<div id='root'></div>"
         created = httpx.post(f"{url}setup", json={"username": "esperto", "password": "password-sicura"})
-        assert (created.status_code, created.json()["sample_diagnostics_loaded"]) == (201, 36)
-        assert created.json()["sample_problems_loaded"] == 20
+        assert (created.status_code, created.json()["sample_problems_loaded"]) == (201, 20)
     finally:
         stop_server(server, thread)
     assert not thread.is_alive()
@@ -304,6 +297,6 @@ def test_server_starts_serves_frontend_and_api_then_stops(tmp_path: Path) -> Non
     connection = sqlite3.connect(backup)
     try:
         assert connection.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
-        assert connection.execute("SELECT COUNT(*) FROM diagnostics").fetchone()[0] == 36
+        assert connection.execute("SELECT COUNT(*) FROM problems").fetchone()[0] == 20
     finally:
         connection.close()

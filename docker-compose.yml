@@ -44,10 +44,6 @@ services:
       LOG_USER_ID: ${LOG_USER_ID:-true}
       LOGIN_WARN_THRESHOLD: ${LOGIN_WARN_THRESHOLD:-5}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      PLANT_CODE: ${PLANT_CODE:-}
-      PLANT_NAME: ${PLANT_NAME:-}
-      LINE_CODE: ${LINE_CODE:-}
-      LINE_NAME: ${LINE_NAME:-}
       # Listen on the container network; only nginx reaches it (no published port).
       APP_HOST: 0.0.0.0
       APP_PORT: "8000"

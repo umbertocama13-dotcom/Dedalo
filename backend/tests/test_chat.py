@@ -296,7 +296,7 @@ class NarrowTo(AIProvider):
         self.messages = messages
         if self.ids is None:
             raise AIProviderError("model unavailable")
-        return {"action": "narrow", "diagnostic_ids": self.ids}
+        return {"action": "narrow", "problem_ids": self.ids}
 
 
 def test_ai_can_only_narrow_the_retrieved_problems(

@@ -49,32 +49,32 @@ class SemanticMatcher(Matcher):
         """Scores every candidate and keeps the best ones above the threshold.
 
         Args:
-            query: Free-text symptom typed by the operator.
-            candidates: Diagnostics that apply to the operator's context.
+            query: Free text typed by the operator.
+            candidates: Problems that apply to the operator's context.
 
         Returns:
-            Up to max_results results, ordered by score, scope specificity and id.
+            Up to max_results results, ordered by score and id.
         """
         normalized_query = normalize_text_ita(query)
         if not normalized_query or not candidates:
             return []
 
         query_vector = self._cache.query_vector(query)
-        symptom_vectors = self._cache.document_vectors([candidate.symptom_description for candidate in candidates])
+        text_vectors = self._cache.document_vectors([candidate.text for candidate in candidates])
         # Vectors are unit length, so the dot product is the cosine similarity.
-        similarities = symptom_vectors @ query_vector
+        similarities = text_vectors @ query_vector
 
         results = []
         for candidate, similarity in zip(candidates, similarities, strict=True):
             score = float(similarity)
             if self._use_fuzzy:
-                score = max(score, fuzzy_score(query, candidate.symptom_description))
+                score = max(score, fuzzy_score(query, candidate.text))
             # Rounded because float noise from parallel matrix math could swap two
             # equal scores between runs; clamped because rounding errors can exceed 1.
             score = round(min(score, 1.0), 4)
             if score < self.threshold:
                 continue
-            if contradicts(query, candidate.symptom_description, self._negation_overlap):
+            if contradicts(query, candidate.text, self._negation_overlap):
                 continue
             results.append(MatchResult(candidate=candidate, score=score))
 

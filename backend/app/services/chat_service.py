@@ -10,9 +10,8 @@ Problems, causes and solutions always come from the database. When enabled, the 
 ask a question or narrow the retrieved problems; if it fails or answers with something
 invalid, the deterministic flow answers instead.
 
-The matchers work on MatchCandidate: a problem travels there with its id in diagnostic_id and
-its description in symptom_description; causes and solutions fill the other texts only to
-give the LLM something to choose with.
+The matchers work on MatchCandidate: a problem travels there with its description as the
+compared text; its causes and solutions are attached only to give the LLM something to choose with.
 """
 
 import logging
@@ -25,7 +24,7 @@ from sqlalchemy import Connection
 from app.config import Settings
 from app.repositories import chat_log_repository, problems_repository
 from app.repositories import registry_repository as registry
-from app.schemas.chat import CauseView, ChatRequest, ChatResponse, ChoiceOption, FollowUp, ProblemHypothesis, SolutionView
+from app.schemas.chat import CauseView, ChatRequest, ChatResponse, FollowUp, ProblemHypothesis, SolutionView
 from app.services import llm_advisor_service
 from app.services.ai.base import AIProvider, AIProviderError
 from app.services.cause_ranking import Cause, Solution, rank_causes
@@ -73,7 +72,7 @@ def chat(connection: Connection, request: ChatRequest, matcher: Matcher, ai_prov
     if not results:
         return ChatResponse(status="no_match", mode="deterministic", message=NO_MATCH_MESSAGE)
 
-    counts = chat_log_repository.resolved_cause_counts(connection, [result.candidate.diagnostic_id for result in results])
+    counts = chat_log_repository.resolved_cause_counts(connection, [result.candidate.id for result in results])
     if not ai_provider.enabled:
         return _deterministic_response(results, problems, counts, settings, ai_fallback=False)
 
@@ -163,13 +162,11 @@ def _scope(problem: dict[str, Any], component_lines: dict[int, int], variant_mod
 
 
 def to_candidate(problem: dict[str, Any]) -> MatchCandidate:
-    return MatchCandidate(
-        diagnostic_id=problem["id"],
-        symptom_description=problem["description"],
-        affected_component="",
-        probable_cause=" | ".join(cause["description"] for cause in problem["causes"]),
-        recommended_solution=" | ".join(s["description"] for cause in problem["causes"] for s in cause["solutions"]),
-    )
+    causes = [
+        f"causa {cause['position']}: {cause['description']} (soluzioni: {'; '.join(s['description'] for s in cause['solutions'])})"
+        for cause in problem["causes"]
+    ]
+    return MatchCandidate(id=problem["id"], text=problem["description"], details=" | ".join(causes))
 
 
 def _retrieve(matcher: Matcher, texts: Sequence[str], candidates: Sequence[MatchCandidate], limit: int) -> list[MatchResult]:
@@ -181,9 +178,9 @@ def _retrieve(matcher: Matcher, texts: Sequence[str], candidates: Sequence[Match
     best: dict[int, MatchResult] = {}
     for text in texts:
         for result in matcher.match(text, candidates):
-            current = best.get(result.candidate.diagnostic_id)
+            current = best.get(result.candidate.id)
             if current is None or result.score > current.score:
-                best[result.candidate.diagnostic_id] = result
+                best[result.candidate.id] = result
     return sort_results(list(best.values()))[:limit]
 
 
@@ -192,7 +189,6 @@ def _deterministic_response(
 ) -> ChatResponse:
     confidence = _confidence(results, settings)
     hypotheses, unknown_probability = _hypotheses(results, problems, counts, settings)
-    choice = build_choice(results, low_confidence=confidence == "low", score_gap=settings.disambiguation_score_gap)
     return ChatResponse(
         status="hypotheses",
         confidence=confidence,
@@ -201,13 +197,7 @@ def _deterministic_response(
         message=HIGH_CONFIDENCE_MESSAGE if confidence == "high" else LOW_CONFIDENCE_MESSAGE,
         hypotheses=hypotheses,
         unknown_probability=unknown_probability,
-        follow_up=None
-        if choice is None
-        else FollowUp(
-            type="choice",
-            question=choice.question,
-            options=[ChoiceOption(label=option.label, problem_ids=option.diagnostic_ids) for option in choice.options],
-        ),
+        follow_up=build_choice(results, low_confidence=confidence == "low", score_gap=settings.disambiguation_score_gap),
     )
 
 
@@ -224,7 +214,7 @@ def _llm_response(
     follow_up = None
     kept = results
     if decision.action == "narrow":
-        kept = [result for result in results if result.candidate.diagnostic_id in decision.diagnostic_ids]
+        kept = [result for result in results if result.candidate.id in decision.problem_ids]
     else:
         follow_up = FollowUp(type="question", question=decision.question)
     confidence = _confidence(kept, settings)
@@ -253,7 +243,7 @@ def _hypotheses(
     )
     hypotheses = []
     for result, percentage in zip(results, percentages, strict=True):
-        problem = problems[result.candidate.diagnostic_id]
+        problem = problems[result.candidate.id]
         causes = [
             Cause(
                 position=cause["position"],

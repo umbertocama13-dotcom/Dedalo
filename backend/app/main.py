@@ -15,9 +15,8 @@ from app.config import Settings, get_settings
 from app.db import create_db_engine
 from app.desktop_controls import DesktopControls
 from app.logging_config import configure_logging
-from app.repositories import diagnostics_repository, problems_repository
-from app.routes import assets, auth, catalog, chat, diagnosis, knowledge_base, problems, registry, reports, setup, system, users
-from app.services import installation_service
+from app.repositories import problems_repository
+from app.routes import auth, chat, problems, registry, setup, system, users
 from app.version import __version__
 from app.services.login_attempts import LoginAttemptTracker
 from app.services.ai.factory import get_ai_provider
@@ -67,7 +66,6 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        _apply_installation_corrections(app)
         _warm_up_embeddings(app)
         yield
         app.state.engine.dispose()
@@ -97,20 +95,7 @@ def create_app(
     )
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
 
-    routers = (
-        assets.router,
-        auth.router,
-        catalog.router,
-        chat.router,
-        diagnosis.router,
-        knowledge_base.router,
-        problems.router,
-        registry.router,
-        reports.router,
-        setup.router,
-        system.router,
-        users.router,
-    )
+    routers = (auth.router, chat.router, problems.router, registry.router, setup.router, system.router, users.router)
     for router in routers:
         app.include_router(router)
     if static_dir is not None:
@@ -142,23 +127,8 @@ def _mount_frontend(app: FastAPI, static_dir: Path) -> None:
         return FileResponse(root / "index.html")
 
 
-def _apply_installation_corrections(app: FastAPI) -> None:
-    """Applies the developer corrections of plant and line (PLANT_*/LINE_* in .env).
-
-    A database error only logs a warning: the corrections are retried at the next start.
-
-    Args:
-        app: Application whose engine and settings are used.
-    """
-    try:
-        with app.state.engine.begin() as connection:
-            installation_service.sync_from_settings(connection, app.state.settings)
-    except SQLAlchemyError as error:
-        logger.warning("Plant/line corrections skipped, database unavailable: %s", error)
-
-
 def _warm_up_embeddings(app: FastAPI) -> None:
-    """Embeds every stored symptom and problem description at startup, so the first operator request is fast.
+    """Embeds every problem description at startup, so the first operator request is fast.
 
     A database error only logs a warning: the app still starts and texts are embedded
     on demand by the first requests.
@@ -168,7 +138,7 @@ def _warm_up_embeddings(app: FastAPI) -> None:
     """
     try:
         with app.state.engine.connect() as connection:
-            texts = diagnostics_repository.list_symptom_descriptions(connection) + problems_repository.list_descriptions(connection)
+            texts = problems_repository.list_descriptions(connection)
     except SQLAlchemyError as error:
         logger.warning("Embedding warm-up skipped, database unavailable: %s", error)
         return

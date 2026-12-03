@@ -1,9 +1,9 @@
-"""Near-duplicate symptoms in a CSV import (point 1.8 of update.md).
+"""Near-duplicate problem descriptions in a CSV import.
 
-"Same symptom on several rows" means alternative causes, but only if the rows use the
-very same wording: two nearly identical wordings ("il nastro si ferma" / "il nastro si
-ferma spesso") are two different symptoms for the chat. The preview flags such pairs as
-warnings, never as errors: the expert decides.
+Two nearly identical descriptions ("il nastro si ferma" / "il nastro si ferma spesso") are
+two different problems for the chat, and the causes of one are not shown for the other. The
+preview flags such pairs as warnings, never as errors: the expert decides whether it is the
+same problem.
 
 The comparison uses the same embeddings as the matching (cosine similarity), so it also
 catches paraphrases. Texts that are equal apart from case and spaces are not flagged:
@@ -20,10 +20,10 @@ from app.services.embeddings.embedding_cache import EmbeddingCache
 
 @dataclass(frozen=True)
 class NearDuplicate:
-    """A file row whose symptom is very similar, but not equal, to another one."""
+    """A file row whose text is very similar, but not equal, to another one."""
 
     line: int
-    symptom: str
+    text: str
     similar_to: str
     # Where the similar text is: "file:<line>", or "<existing_label>:<id>" for a stored text.
     source: str
@@ -35,23 +35,23 @@ def find_near_duplicates(
     file_rows: Sequence[tuple[int, str]],
     existing: Sequence[tuple[int, str]],
     threshold: float,
-    existing_label: str = "diagnosis",
+    existing_label: str = "problem",
 ) -> list[NearDuplicate]:
-    """Finds, for each file row, the most similar other symptom above the threshold.
+    """Finds, for each file row, the most similar other text above the threshold.
 
     Args:
         cache: Embedding cache of the application (vectors are computed in one batch).
-        file_rows: (line, symptom) of the rows being imported.
-        existing: (diagnostic id, symptom) already in the knowledge base.
+        file_rows: (line, text) of the rows being imported.
+        existing: (id, text) already in the knowledge base.
         threshold: Minimum cosine similarity (0-1) to flag a pair.
-        existing_label: Prefix of the source of an existing text ("diagnosis:12", "problem:12").
+        existing_label: Prefix of the source of an existing text, e.g. "problem:12".
 
     Returns:
         At most one warning per file row, in file order.
     """
     if not file_rows:
         return []
-    others = [(f"{existing_label}:{diagnostic_id}", text) for diagnostic_id, text in existing]
+    others = [(f"{existing_label}:{item_id}", text) for item_id, text in existing]
     others += [(f"file:{line}", text) for line, text in file_rows]
     row_vectors = _normalized(cache.document_vectors([text for _, text in file_rows]))
     other_vectors = _normalized(cache.document_vectors([text for _, text in others]))

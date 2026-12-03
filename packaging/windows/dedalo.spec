@@ -19,8 +19,6 @@ datas = [
     # bundled as plain files (not compiled into the archive).
     (str(ROOT / "backend" / "migrations" / "env.py"), "backend/migrations"),
     (str(ROOT / "backend" / "migrations" / "versions" / "*.py"), "backend/migrations/versions"),
-    (str(ROOT / "database" / "seed_catalog.sql"), "database"),
-    (str(ROOT / "database" / "sample_diagnostics.csv"), "database"),
     (str(ROOT / "database" / "sample_registry.csv"), "database"),
     (str(ROOT / "database" / "sample_problems.csv"), "database"),
     (str(ROOT / MODEL), MODEL),

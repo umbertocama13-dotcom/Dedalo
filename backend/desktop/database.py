@@ -8,7 +8,6 @@ from pathlib import Path
 
 from app.config import Settings
 from app.db import create_db_engine
-from app.db_init import run_sqlite_scripts
 from app.db_migrations import needs_upgrade, upgrade_database
 from desktop.paths import DesktopPaths
 
@@ -22,7 +21,7 @@ class DatabaseUpgradeError(RuntimeError):
 def prepare_database(paths: DesktopPaths, settings: Settings) -> bool:
     """Creates the database on first start, or upgrades an existing one to the latest schema.
 
-    A new database is built in a temporary file (migrations + catalog) and renamed only
+    A new database is built in a temporary file (migrations) and renamed only
     when complete: if the first start is interrupted, the next one starts over instead of
     opening half a database.
 
@@ -52,7 +51,6 @@ def prepare_database(paths: DesktopPaths, settings: Settings) -> bool:
     engine = create_db_engine(settings.model_copy(update={"sqlite_path": str(temporary)}))
     try:
         upgrade_database(engine, migrations_dir=paths.migrations_dir)
-        run_sqlite_scripts(engine, [paths.catalog_seed])
     finally:
         # Closes every pooled connection, so no handle keeps the file open during the rename.
         engine.dispose()

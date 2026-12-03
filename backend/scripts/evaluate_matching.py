@@ -40,8 +40,7 @@ from app.config import Settings, get_settings
 from app.db import create_db_engine
 from app.db_migrations import upgrade_database
 from app.repositories import registry_repository
-from app.schemas.chat import ChatRequest
-from app.schemas.diagnosis import ChatMessage
+from app.schemas.chat import ChatMessage, ChatRequest
 from app.schemas.users import UserIn
 from app.services import chat_service, setup_service, user_service
 from app.services.embeddings.embedding_cache import EmbeddingCache
@@ -171,7 +170,7 @@ def rates(outcomes: Sequence[Outcome], threshold: float, top_k: int) -> dict[str
     totals = {"match": 0, "no_match": 0, "negation": 0}
     for case, results in outcomes:
         totals[case["kind"]] += 1
-        ids = [result.candidate.diagnostic_id for result in shown(results, threshold, top_k)]
+        ids = [result.candidate.id for result in shown(results, threshold, top_k)]
         if case["kind"] == "match":
             counts["recall"] += bool(set(case["expected"]) & set(ids))
             counts["top1"] += bool(ids) and ids[0] in case["expected"]
@@ -237,7 +236,7 @@ def print_probability_calibration(outcomes: Sequence[Outcome], settings: Setting
                     right = sum(
                         probability
                         for result, probability in zip(visible, probabilities[:-1], strict=True)
-                        if result.candidate.diagnostic_id in case["expected"]
+                        if result.candidate.id in case["expected"]
                     )
                 else:
                     right = probabilities[-1]
@@ -263,13 +262,13 @@ def print_gaps(outcomes: Sequence[Outcome], settings: Settings) -> None:
             continue
         first = visible[0]
         runner_up = next(
-            (result for result in visible if result.candidate.symptom_description != first.candidate.symptom_description),
+            (result for result in visible if result.candidate.text != first.candidate.text),
             None,
         )
         if runner_up is None:
             continue
         gap = round(first.score - runner_up.score, 3)
-        (right if first.candidate.diagnostic_id in case["expected"] else wrong).append(gap)
+        (right if first.candidate.id in case["expected"] else wrong).append(gap)
     print(f"\n  gap 1st-2nd hypothesis (configured {settings.disambiguation_score_gap}):")
     print(f"    right first hypothesis: {sorted(right)}")
     print(f"    wrong first hypothesis: {sorted(wrong)}")
@@ -279,9 +278,9 @@ def print_details(outcomes: Sequence[Outcome]) -> None:
     """Prints, for every query, the best expected (or forbidden) score and the best other score."""
     for case, results in outcomes:
         wanted = set(case.get("expected") or case.get("forbidden") or [])
-        good = [result.score for result in results if result.candidate.diagnostic_id in wanted]
-        others = [result for result in results if result.candidate.diagnostic_id not in wanted]
-        best_other = f"{others[0].score:.3f} (id {others[0].candidate.diagnostic_id})" if others else "-"
+        good = [result.score for result in results if result.candidate.id in wanted]
+        others = [result for result in results if result.candidate.id not in wanted]
+        best_other = f"{others[0].score:.3f} (id {others[0].candidate.id})" if others else "-"
         best_good = f"{max(good):.3f}" if good else "-"
         print(f"    {case['id']} {case['kind']:<8} {best_good:>6} | other {best_other:<16} | {case['query']}")
 
@@ -343,7 +342,7 @@ def main() -> None:
 
     for label, model_name, embedder in runs:
         cache = EmbeddingCache(embedder)
-        cache.warm_up([candidate.symptom_description for group in candidates.values() for candidate in group])
+        cache.warm_up([candidate.text for group in candidates.values() for candidate in group])
 
         for use_fuzzy in (False, True):
             matcher = SemanticMatcher(cache, threshold=0.0, max_results=100, use_fuzzy=use_fuzzy)

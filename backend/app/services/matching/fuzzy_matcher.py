@@ -53,17 +53,17 @@ class FuzzyMatcher(Matcher):
         """Scores every candidate against the query and keeps those above the threshold.
 
         Args:
-            query: Free-text symptom typed by the operator.
-            candidates: Diagnostics that apply to the operator's context.
+            query: Free text typed by the operator.
+            candidates: Problems that apply to the operator's context.
 
         Returns:
-            Up to max_results results, ordered by score, scope specificity and id.
+            Up to max_results results, ordered by score and id.
         """
         if not normalize_text_ita(query):
             return []
         results = []
         for candidate in candidates:
-            score = round(fuzzy_score(query, candidate.symptom_description), 4)
+            score = round(fuzzy_score(query, candidate.text), 4)
             if score >= self.threshold:
                 results.append(MatchResult(candidate=candidate, score=score))
         return sort_results(results)[: self.max_results]

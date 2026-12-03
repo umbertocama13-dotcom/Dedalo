@@ -1,6 +1,6 @@
 """Where the desktop app finds its read-only resources and keeps the user's data.
 
-Resources (frontend build, migrations, SQL seed, sample CSV, ONNX model) use the same relative
+Resources (frontend build, migrations, sample CSV files, ONNX model) use the same relative
 layout in the repository and in the PyInstaller bundle, so one set of paths serves both.
 """
 
@@ -42,14 +42,6 @@ class DesktopPaths:
         # The schema lives only in the Alembic migrations (env.py + versions/), bundled as files
         # because Alembic loads them from disk by path, not through the import system.
         return self.resources / "backend" / "migrations"
-
-    @property
-    def catalog_seed(self) -> Path:
-        return self.resources / "database" / "seed_catalog.sql"
-
-    @property
-    def sample_csv(self) -> Path:
-        return self.resources / "database" / "sample_diagnostics.csv"
 
     @property
     def sample_registry_csv(self) -> Path:

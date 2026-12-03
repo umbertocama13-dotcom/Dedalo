@@ -5,11 +5,21 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.schemas.diagnosis import MAX_EXCLUDED_IDS, MAX_MESSAGES, ChatMessage
-
+MAX_MESSAGE_LENGTH = 1000
+MAX_MESSAGES = 20
+MAX_EXCLUDED_IDS = 100
 MAX_NOTE_LENGTH = 1000
 
 Outcome = Literal["open", "resolved", "not_resolved", "escalated"]
+
+
+class ChatMessage(BaseModel):
+    """A message of the conversation: the operator's text, or a question of the AI assistant."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    role: Literal["operator", "assistant"]
+    content: str = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
 
 
 class ChatRequest(BaseModel):

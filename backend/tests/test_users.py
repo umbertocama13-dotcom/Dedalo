@@ -1,7 +1,7 @@
-"""Users, login warning and catalog management (point 1.6 of update.md), on MySQL and SQLite.
+"""Users, passwords and the failed-login warning, on MySQL and SQLite.
 
-Seed: expert_demo (id 1, expert123), operator_demo (id 2, operator123); families 1-3 with
-phases; diagnostics refer to families 1-3. Every test runs in a rolled-back transaction.
+Seed: expert_demo (id 1, expert123), operator_demo (id 2, operator123). Every test runs in a
+rolled-back transaction.
 """
 
 from typing import Any
@@ -9,8 +9,28 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import Connection, text
+from sqlalchemy.exc import DataError, IntegrityError, OperationalError
 
 from app.services.login_attempts import LoginAttemptTracker
+
+# PyMySQL reports a CHECK violation (MySQL error 3819) as OperationalError, while UNIQUE
+# violations and every SQLite constraint are IntegrityError: both mean "rejected".
+CONSTRAINT_ERRORS = (IntegrityError, OperationalError)
+
+
+# --- Database rules ---------------------------------------------------------------------------
+
+
+def test_usernames_are_unique_regardless_of_case(db_connection: Connection) -> None:
+    with pytest.raises(IntegrityError):
+        db_connection.execute(text("INSERT INTO users (username, password_hash, role) VALUES ('EXPERT_DEMO', 'x', 'operator')"))
+
+
+def test_unknown_role_is_rejected(db_connection: Connection) -> None:
+    with pytest.raises((*CONSTRAINT_ERRORS, DataError)):
+        db_connection.execute(text("INSERT INTO users (username, password_hash, role) VALUES ('nuovo', 'x', 'admin')"))
+
 
 # --- Deactivation -------------------------------------------------------------------------
 
@@ -138,43 +158,3 @@ def test_tracker_forgets_the_oldest_username_beyond_its_limit() -> None:
 
     assert tracker.record_success("a") is None
     assert tracker.record_success("c") == 1
-
-
-# --- Families and phases ------------------------------------------------------------------
-
-
-def test_expert_creates_renames_and_deletes_an_unused_family(client: TestClient, expert_headers: dict[str, str]) -> None:
-    created = client.post("/families", json={"family_name": "Pressa piegatrice"}, headers=expert_headers)
-    family_id = created.json()["id"]
-    renamed = client.put(f"/families/{family_id}", json={"family_name": "Pressa piegatrice CNC", "description": "x"}, headers=expert_headers)
-    phase = client.post(f"/families/{family_id}/phases", json={"phase_number": 1, "phase_name": "Carico lamiera"}, headers=expert_headers)
-
-    assert (created.status_code, renamed.json()["family_name"], phase.status_code) == (201, "Pressa piegatrice CNC", 201)
-    # A family with a phase is in use; after deleting the phase it can go.
-    assert client.delete(f"/families/{family_id}", headers=expert_headers).status_code == 409
-    assert client.delete(f"/families/{family_id}/phases/{phase.json()['id']}", headers=expert_headers).status_code == 200
-    assert client.delete(f"/families/{family_id}", headers=expert_headers).status_code == 200
-
-
-def test_family_or_phase_in_use_cannot_be_deleted(client: TestClient, expert_headers: dict[str, str]) -> None:
-    family = client.delete("/families/3", headers=expert_headers)
-    phase = client.delete("/families/3/phases/9", headers=expert_headers)  # diagnostic 30 uses phase 9
-
-    assert (family.status_code, phase.status_code) == (409, 409)
-    assert "in use" in family.json()["detail"]
-
-
-def test_duplicates_are_409(client: TestClient, expert_headers: dict[str, str]) -> None:
-    assert client.post("/families", json={"family_name": "CONFEZIONATRICE FLOW-PACK"}, headers=expert_headers).status_code == 409
-    assert client.post("/families/1/phases", json={"phase_number": 1, "phase_name": "Doppione"}, headers=expert_headers).status_code == 409
-
-
-def test_phase_of_another_family_is_404(client: TestClient, expert_headers: dict[str, str]) -> None:
-    # Phase 9 belongs to family 3, not to family 1.
-    response = client.put("/families/1/phases/9", json={"phase_number": 7, "phase_name": "x"}, headers=expert_headers)
-    assert response.status_code == 404
-
-
-def test_operators_cannot_change_the_catalog(client: TestClient, operator_headers: dict[str, str]) -> None:
-    assert client.post("/families", json={"family_name": "Nuova"}, headers=operator_headers).status_code == 403
-    assert client.delete("/families/1/phases/1", headers=operator_headers).status_code == 403

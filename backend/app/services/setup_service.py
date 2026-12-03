@@ -1,12 +1,11 @@
-"""First-start setup of an installation without users (desktop app).
+"""First-start setup of an installation without users.
 
 The installer ships no credentials: the person who opens the app first creates the
 expert account. The setup endpoint works only while the users table is empty, so it
 cannot be used to create extra accounts later.
 
-The sample data of the 3.0 knowledge base (a registry and its problems) goes through the
-same imports an expert uses, then the problems are validated: they are meant to be tried
-in the chat at once.
+The sample data (a registry and its problems) goes through the same imports an expert uses,
+then the problems are validated: they are meant to be tried in the chat at once.
 """
 
 from pathlib import Path
@@ -16,14 +15,7 @@ from sqlalchemy import Connection
 
 from app.repositories import problems_repository, registry_repository, users_repository
 from app.schemas.users import SetupIn, SetupResult, UserIn
-from app.services import (
-    import_service,
-    installation_service,
-    problem_import_service,
-    problem_service,
-    registry_import_service,
-    user_service,
-)
+from app.services import problem_import_service, problem_service, registry_import_service, user_service
 
 
 def needs_setup(connection: Connection) -> bool:
@@ -38,64 +30,44 @@ def needs_setup(connection: Connection) -> bool:
     return users_repository.count_users(connection) == 0
 
 
+def sample_data_available(sample_registry: Path | None, sample_problems: Path | None) -> bool:
+    """Tells whether this installation ships the sample data (desktop app, not a server)."""
+    return sample_registry is not None and sample_problems is not None and sample_registry.is_file() and sample_problems.is_file()
+
+
 def create_first_expert(
-    connection: Connection,
-    data: SetupIn,
-    sample_csv: Path | None,
-    sample_registry: Path | None = None,
-    sample_problems: Path | None = None,
+    connection: Connection, data: SetupIn, sample_registry: Path | None, sample_problems: Path | None
 ) -> SetupResult:
-    """Creates the first expert, plant and line if given, and optionally the sample diagnostics.
+    """Creates the first expert, the plant if given, and optionally the sample data.
 
     Known limit: two setup requests sent at the very same moment could both create an
     expert. On a single-PC install only one person is looking at the setup screen.
 
     Args:
         connection: Open database connection with the request transaction.
-        data: Username, password and sample-data choice.
-        sample_csv: CSV file with the sample diagnostics, or None if not available.
-        sample_registry: Registry CSV of the 3.0 sample data, or None if not available.
-        sample_problems: Problems CSV of the 3.0 sample data, or None if not available.
+        data: Username, password, plant and sample-data choice.
+        sample_registry: Registry CSV of the sample data, or None if not available.
+        sample_problems: Problems CSV of the sample data, or None if not available.
 
     Returns:
-        The new expert and how many sample diagnostics were loaded.
+        The new expert and how many sample problems were loaded.
 
     Raises:
-        HTTPException: 409 if a user already exists (or plant/line are already set);
-            400 if the sample diagnostics were requested but are not available, the
-            password is too long, or plant and line share a code.
+        HTTPException: 409 if a user already exists; 400 if the sample data was requested but
+            is not available, or the password is too long.
     """
     if not needs_setup(connection):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Setup already completed")
-    if data.load_sample_diagnostics and (sample_csv is None or not sample_csv.is_file()):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Sample diagnostics are not available in this installation",
-        )
+    if data.load_sample_diagnostics and not sample_data_available(sample_registry, sample_problems):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Sample data is not available in this installation")
 
     expert = user_service.create_user(connection, UserIn(username=data.username, password=data.password, role="expert"))
-    installation = data.installation()
-    if installation is not None:
-        installation_service.set_installation(connection, installation)
     if data.plant_code is not None:
         registry_repository.save_plant(connection, data.plant_code, data.plant_name)
-
     loaded = 0
     if data.load_sample_diagnostics:
-        # Same code path as a manual CSV import: the sample data obeys exactly the same rules.
-        report = import_service.import_diagnostics_csv(
-            connection, sample_csv.read_bytes(), created_by=expert.id, dry_run=False
-        )
-        loaded = report.to_create
-    problems_loaded = 0
-    if data.load_sample_diagnostics and sample_registry is not None and sample_problems is not None and sample_problems.is_file():
-        problems_loaded = load_sample_data(connection, sample_registry.read_bytes(), sample_problems.read_bytes(), expert.id)
-    return SetupResult(
-        user=expert,
-        sample_diagnostics_loaded=loaded,
-        sample_problems_loaded=problems_loaded,
-        installation=installation_service.get_installation(connection),
-    )
+        loaded = load_sample_data(connection, sample_registry.read_bytes(), sample_problems.read_bytes(), expert.id)
+    return SetupResult(user=expert, sample_problems_loaded=loaded)
 
 
 def load_sample_data(connection: Connection, registry_csv: bytes, problems_csv: bytes, expert_id: int) -> int:
