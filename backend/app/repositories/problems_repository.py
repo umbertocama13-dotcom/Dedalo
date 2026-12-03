@@ -55,6 +55,14 @@ def list_problems(
     return _with_details(connection, [dict(row) for row in rows.mappings()])
 
 
+def list_descriptions(connection: Connection) -> list[str]:
+    """Lists every distinct problem description, drafts included, to embed them at startup.
+
+    Drafts are embedded too: they become candidates as soon as they are validated.
+    """
+    return list(connection.execute(text("SELECT DISTINCT description FROM problems")).scalars().all())
+
+
 def get_problem(connection: Connection, problem_id: int) -> dict[str, Any] | None:
     """Fetches one problem with causes, solutions and flags, or None if it does not exist."""
     row = connection.execute(

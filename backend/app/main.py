@@ -15,8 +15,8 @@ from app.config import Settings, get_settings
 from app.db import create_db_engine
 from app.desktop_controls import DesktopControls
 from app.logging_config import configure_logging
-from app.repositories import diagnostics_repository
-from app.routes import assets, auth, catalog, diagnosis, knowledge_base, problems, registry, reports, setup, system, users
+from app.repositories import diagnostics_repository, problems_repository
+from app.routes import assets, auth, catalog, chat, diagnosis, knowledge_base, problems, registry, reports, setup, system, users
 from app.services import installation_service
 from app.version import __version__
 from app.services.login_attempts import LoginAttemptTracker
@@ -101,6 +101,7 @@ def create_app(
         assets.router,
         auth.router,
         catalog.router,
+        chat.router,
         diagnosis.router,
         knowledge_base.router,
         problems.router,
@@ -157,7 +158,7 @@ def _apply_installation_corrections(app: FastAPI) -> None:
 
 
 def _warm_up_embeddings(app: FastAPI) -> None:
-    """Embeds every stored symptom at startup, so the first operator request is fast.
+    """Embeds every stored symptom and problem description at startup, so the first operator request is fast.
 
     A database error only logs a warning: the app still starts and texts are embedded
     on demand by the first requests.
@@ -167,12 +168,12 @@ def _warm_up_embeddings(app: FastAPI) -> None:
     """
     try:
         with app.state.engine.connect() as connection:
-            texts = diagnostics_repository.list_symptom_descriptions(connection)
+            texts = diagnostics_repository.list_symptom_descriptions(connection) + problems_repository.list_descriptions(connection)
     except SQLAlchemyError as error:
         logger.warning("Embedding warm-up skipped, database unavailable: %s", error)
         return
     app.state.embedding_cache.warm_up(texts)
-    logger.info("Embedding cache warmed up with %d symptom texts", len(texts))
+    logger.info("Embedding cache warmed up with %d texts", len(texts))
 
 
 async def _validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:

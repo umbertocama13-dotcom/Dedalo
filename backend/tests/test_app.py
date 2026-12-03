@@ -106,6 +106,8 @@ def test_openapi_documents_every_route(app: FastAPI) -> None:
         "/diagnosis/sessions/export",
         "/diagnosis/sessions/{conversation_id}",
         "/diagnosis/sessions/{conversation_id}/outcome",
+        "/chat",
+        "/chat/sessions/{conversation_id}/outcome",
         "/problems",
         "/problems/export",
         "/problems/import-template",

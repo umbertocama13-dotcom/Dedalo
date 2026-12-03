@@ -216,11 +216,61 @@ EXPECTED_COLUMNS = {
         ("validation_status", False),
         ("snapshot_json", False),
     ],
+    # --- 0008: consultation log of the 3.0 chat ---
+    "chat_sessions": [
+        ("id", False),
+        ("conversation_id", False),
+        ("user_id", True),
+        ("line_id", False),
+        ("component_id", True),
+        ("model_id", True),
+        ("variant_id", True),
+        ("started_at", False),
+        ("last_status", False),
+        ("last_confidence", True),
+        ("outcome", False),
+        ("resolved_problem_id", True),
+        ("resolved_cause_position", True),
+        ("resolved_solution_position", True),
+        ("outcome_note", True),
+        ("outcome_updated_at", True),
+        ("closed_at", True),
+    ],
+    "chat_turns": [
+        ("id", False),
+        ("session_id", False),
+        ("turn_index", False),
+        ("operator_text", False),
+        ("status", False),
+        ("confidence", True),
+        ("mode", False),
+        ("ai_fallback", False),
+        ("hypotheses_json", False),
+        ("unknown_probability", True),
+        ("created_at", False),
+    ],
+    "chat_usage_counters": [
+        ("id", False),
+        ("stat_date", False),
+        ("line_id", False),
+        ("component_id", False),
+        ("model_id", False),
+        ("variant_id", False),
+        ("outcome", False),
+        ("last_status", False),
+        ("last_confidence", False),
+        ("resolved_problem_id", False),
+        ("resolved_cause_position", False),
+        ("session_count", False),
+    ],
 }
 # The four tables of a v2 database, before the migrations existed.
 LEGACY_TABLES = ("cycle_phases", "diagnostics", "product_families", "users")
 # Tables created by revisions after the baseline, children before parents.
 NEW_TABLES_CHILD_FIRST = (
+    "chat_usage_counters",
+    "chat_turns",
+    "chat_sessions",
     "problems_history",
     "problem_variants",
     "problem_models",
@@ -308,6 +358,14 @@ EXPECTED_FOREIGN_KEYS = {
     "fk_problem_variants_problem": ("problem_variants", ["problem_id"], "problems", ["id"], "CASCADE", "CASCADE"),
     "fk_problem_variants_variant": ("problem_variants", ["variant_id"], "model_variants", ["id"], "RESTRICT", "RESTRICT"),
     "fk_problems_history_user": ("problems_history", ["changed_by"], "users", ["id"], "SET NULL", "CASCADE"),
+    # --- 0008 ---
+    "fk_chat_sessions_user": ("chat_sessions", ["user_id"], "users", ["id"], "SET NULL", "CASCADE"),
+    "fk_chat_sessions_line": ("chat_sessions", ["line_id"], "production_lines", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_chat_sessions_component": ("chat_sessions", ["component_id"], "components", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_chat_sessions_model": ("chat_sessions", ["model_id"], "product_models", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_chat_sessions_variant": ("chat_sessions", ["variant_id"], "model_variants", ["id"], "RESTRICT", "RESTRICT"),
+    "fk_chat_sessions_resolved": ("chat_sessions", ["resolved_problem_id"], "problems", ["id"], "SET NULL", "CASCADE"),
+    "fk_chat_turns_session": ("chat_turns", ["session_id"], "chat_sessions", ["id"], "CASCADE", "CASCADE"),
 }
 EXPECTED_UNIQUE_CONSTRAINTS = {
     "uq_users_username": ("users", ["username"]),
@@ -347,6 +405,24 @@ EXPECTED_UNIQUE_CONSTRAINTS = {
     "uq_problem_components_problem_component": ("problem_components", ["problem_id", "component_id"]),
     "uq_problem_models_problem_model": ("problem_models", ["problem_id", "model_id"]),
     "uq_problem_variants_problem_variant": ("problem_variants", ["problem_id", "variant_id"]),
+    # --- 0008 ---
+    "uq_chat_sessions_conversation": ("chat_sessions", ["conversation_id"]),
+    "uq_chat_turns_session_index": ("chat_turns", ["session_id", "turn_index"]),
+    "uq_chat_usage_counters_dimensions": (
+        "chat_usage_counters",
+        [
+            "stat_date",
+            "line_id",
+            "component_id",
+            "model_id",
+            "variant_id",
+            "outcome",
+            "last_status",
+            "last_confidence",
+            "resolved_problem_id",
+            "resolved_cause_position",
+        ],
+    ),
 }
 EXPECTED_INDEXES = {
     "idx_diagnostics_context": ("diagnostics", ["family_id", "cycle_phase_id"]),
@@ -378,6 +454,14 @@ EXPECTED_INDEXES = {
     "idx_problem_variants_variant": ("problem_variants", ["variant_id"]),
     "idx_problems_history_problem": ("problems_history", ["problem_id"]),
     "idx_problems_history_user": ("problems_history", ["changed_by"]),
+    # --- 0008 ---
+    "idx_chat_sessions_started": ("chat_sessions", ["started_at"]),
+    "idx_chat_sessions_user": ("chat_sessions", ["user_id"]),
+    "idx_chat_sessions_line": ("chat_sessions", ["line_id"]),
+    "idx_chat_sessions_component": ("chat_sessions", ["component_id"]),
+    "idx_chat_sessions_model": ("chat_sessions", ["model_id"]),
+    "idx_chat_sessions_variant": ("chat_sessions", ["variant_id"]),
+    "idx_chat_sessions_resolved": ("chat_sessions", ["resolved_problem_id"]),
 }
 EXPECTED_CHECKS = {
     ("users", "chk_users_role"),
@@ -394,6 +478,10 @@ EXPECTED_CHECKS = {
     ("problem_causes", "chk_problem_causes_position"),
     ("cause_solutions", "chk_cause_solutions_position"),
     ("problems_history", "chk_problems_history_operation"),
+    # --- 0008 ---
+    ("chat_sessions", "chk_chat_sessions_outcome"),
+    ("chat_sessions", "chk_chat_sessions_status"),
+    ("chat_sessions", "chk_chat_sessions_confidence"),
 }
 # MySQL needs no CHECK here: the column is SMALLINT UNSIGNED.
 EXPECTED_SQLITE_ONLY_CHECKS = {("cycle_phases", "chk_cycle_phases_phase_number")}
