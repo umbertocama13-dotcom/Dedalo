@@ -1,17 +1,19 @@
 import { useState } from "react";
 
-import InstallationFields from "../components/InstallationFields.jsx";
 import { ApiError, getCurrentUser, login, runSetup } from "../services/api.js";
 
 // Same rules as the backend (SetupIn). In a pattern attribute "-" must be escaped inside [...].
 const USERNAME_PATTERN = "[A-Za-z0-9._\\-]+";
 const MIN_PASSWORD_LENGTH = 8;
+// Same limits as the backend (registry columns).
+const MAX_CODE_LENGTH = 50;
+const MAX_NAME_LENGTH = 150;
 
 /**
- * First-start screen of a new installation: creates the first expert, plant and line,
- * then logs in with the expert.
+ * First-start screen of a new installation: creates the first expert and the plant, then logs
+ * in with the expert. Lines, stations and components are created afterwards in the registry.
  *
- * The sample diagnostics option appears only where the installation ships them (desktop).
+ * The sample data option appears only where the installation ships it (desktop).
  *
  * @param {{ sampleAvailable: boolean, onDone: (user: object) => void, onAlreadyConfigured: () => void }} props
  */
@@ -20,7 +22,8 @@ export default function SetupPage({ sampleAvailable, onDone, onAlreadyConfigured
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [loadSample, setLoadSample] = useState(sampleAvailable);
-  const [installation, setInstallation] = useState({ plant_code: "", plant_name: "", line_code: "", line_name: "" });
+  const [plantCode, setPlantCode] = useState("");
+  const [plantName, setPlantName] = useState("");
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
 
@@ -33,7 +36,7 @@ export default function SetupPage({ sampleAvailable, onDone, onAlreadyConfigured
     setSaving(true);
     setError(null);
     try {
-      await runSetup({ username, password, loadSampleDiagnostics: loadSample, installation });
+      await runSetup({ username, password, loadSampleDiagnostics: loadSample, plantCode, plantName });
       await login(username, password);
       onDone(await getCurrentUser());
     } catch (err) {
@@ -90,11 +93,26 @@ export default function SetupPage({ sampleAvailable, onDone, onAlreadyConfigured
             autoComplete="new-password"
           />
         </label>
-        <InstallationFields values={installation} onChange={setInstallation} />
+        <fieldset className="installation-fields">
+          <legend>Stabilimento</legend>
+          <p className="hint">
+            Indica da dove viene questa knowledge base. Le linee, le stazioni e i componenti si creano poi nella pagina
+            Anagrafica; lo stabilimento si può correggere anche dopo.
+          </p>
+          <label>
+            Codice stabilimento
+            <input required maxLength={MAX_CODE_LENGTH} value={plantCode} onChange={(event) => setPlantCode(event.target.value)} />
+          </label>
+          <label>
+            Nome stabilimento
+            <input required maxLength={MAX_NAME_LENGTH} value={plantName} onChange={(event) => setPlantName(event.target.value)} />
+          </label>
+        </fieldset>
         {sampleAvailable && (
           <label className="checkbox">
             <input type="checkbox" checked={loadSample} onChange={(event) => setLoadSample(event.target.checked)} />
-            Carica le diagnosi di esempio (utili per provare l'app, si possono modificare o eliminare)
+            Carica i dati di esempio: 3 linee con stazioni e componenti, modelli e 20 problemi (utili per provare l'app,
+            si possono modificare o eliminare)
           </label>
         )}
         <p className="hint">Conserva la password: non esiste un recupero automatico.</p>

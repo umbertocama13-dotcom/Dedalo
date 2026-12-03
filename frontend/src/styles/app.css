@@ -724,3 +724,109 @@ button.link-button {
 .session-turns {
   margin: 0.5rem 0;
 }
+
+/* --- 3.0: registry, problems with causes and solutions, flags --- */
+
+.asset-tree {
+  list-style: none;
+  padding-left: 0;
+}
+
+.tree-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.registry-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.registry-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+}
+
+.registry-list li.selected {
+  background: #eef3fb;
+}
+
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+/* Causes and solutions: in the chat answer and in the problem form. */
+.causes {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.causes.compact {
+  margin: 0;
+}
+
+.cause {
+  margin-bottom: 0.5rem;
+}
+
+.cause p {
+  margin: 0;
+}
+
+.solutions {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+  list-style: lower-alpha;
+}
+
+.cause-editor,
+.solution-editor {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.25rem;
+}
+
+.cause-row {
+  border-left: 3px solid var(--border);
+  padding-left: 0.75rem;
+}
+
+.section-header .grow {
+  flex: 1;
+}
+
+.flags {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+}
+
+.flag-tree,
+.flag-tree ul {
+  list-style: none;
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+}
+
+.flag-tree {
+  padding-left: 0;
+}
+
+.station-label {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.context-hint {
+  margin: 0 1rem;
+}

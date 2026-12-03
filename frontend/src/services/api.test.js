@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiError, diagnose, getToken, importDiagnosticsCsv, listDiagnostics, login } from "./api.js";
+import { ApiError, chat, diagnose, getToken, importDiagnosticsCsv, listDiagnostics, listProblems, login, runSetup } from "./api.js";
 
 // fetch is the boundary towards the backend: it is the only thing simulated.
 function mockFetch(...responses) {
@@ -52,6 +52,39 @@ describe("request", () => {
       messages: [{ role: "operator", content: "x" }],
       excluded_diagnostic_ids: [4],
     });
+  });
+
+  it("sends the chat turn with the backend field names", async () => {
+    const fetchMock = mockFetch(jsonResponse(200, { status: "no_match" }));
+
+    await chat({ conversationId: "c-1", lineId: 1, componentId: null, modelId: 100, variantId: 102, messages: [{ role: "operator", content: "x" }], excludedIds: [7] });
+
+    expect(fetchMock.mock.calls[0][0]).toBe("http://backend.test/chat");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      line_id: 1,
+      component_id: null,
+      model_id: 100,
+      variant_id: 102,
+      messages: [{ role: "operator", content: "x" }],
+      excluded_problem_ids: [7],
+      conversation_id: "c-1",
+    });
+  });
+
+  it("sends the plant at the first setup and filters problems by status", async () => {
+    const fetchMock = mockFetch(jsonResponse(201, {}), jsonResponse(200, []));
+
+    await runSetup({ username: "esperto", password: "password-sicura", loadSampleDiagnostics: true, plantCode: "S1", plantName: "Nord" });
+    await listProblems({ search: "", validationStatus: "draft" });
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      username: "esperto",
+      password: "password-sicura",
+      load_sample_diagnostics: true,
+      plant_code: "S1",
+      plant_name: "Nord",
+    });
+    expect(fetchMock.mock.calls[1][0]).toBe("http://backend.test/problems?validation_status=draft");
   });
 
   it("turns an unreachable server into ApiError with status 0", async () => {

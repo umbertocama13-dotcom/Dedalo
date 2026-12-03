@@ -1,31 +1,42 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { REGISTRY } from "../testing/registry.js";
 import ReportPage from "./ReportPage.jsx";
 
 const SESSION = {
   conversation_id: "3b241101-e2bb-4255-8caf-4136c566a962",
   username: "op",
-  family_id: null,
-  family_name: null,
-  cycle_phase_id: null,
-  station_code: "ST10",
-  machine_code: "ROB-10",
-  started_at: "2026-11-14T10:00:00",
+  line_id: 1,
+  line_code: "L01",
+  component_id: 121,
+  component_code: "R20",
+  model_name: null,
+  variant_code: null,
+  started_at: "2026-12-01T10:00:00",
   last_status: "no_match",
   last_confidence: null,
   outcome: "open",
+  resolved_problem_id: null,
   outcome_note: null,
   turns: [{ turn_index: 0, operator_text: "il robot fischia" }],
 };
 const REPORT = {
-  consultations: 1,
-  outcomes: [{ outcome: "open", sessions: 1, percentage: 100 }],
+  consultations: 3,
+  outcomes: [{ outcome: "resolved", sessions: 1, percentage: 33.3 }],
   no_match: 1,
-  no_match_percentage: 100,
-  most_used: [],
+  no_match_percentage: 33.3,
+  by_line: [{ line_id: 1, line_code: "L01", sessions: 3, resolved: 1, no_match: 1 }],
+  most_used: [
+    {
+      problem_id: 7,
+      description: "Il robot non posiziona il pezzo",
+      times_resolved: 1,
+      causes: [{ position: 3, description: "Riferimenti persi", times_resolved: 1, solutions: [{ position: 2, description: "Presa riferimenti", times_resolved: 1 }] }],
+    },
+  ],
   never_used: [],
 };
 
@@ -37,12 +48,10 @@ function mockBackend() {
       const parsed = new URL(url);
       calls.push({ path: parsed.pathname, search: parsed.search, method: options.method ?? "GET", body: options.body ? JSON.parse(options.body) : null });
       const routes = {
-        "/families": [],
-        "/assets": [],
-        "/components": [],
-        "/reports/usage": REPORT,
-        "/reports/unanswered": [SESSION],
-        "/diagnostics": { id: 50 },
+        "/registry": REGISTRY,
+        "/chat/reports/usage": REPORT,
+        "/chat/reports/unanswered": [SESSION],
+        "/problems": { id: 50 },
       };
       return new Response(JSON.stringify(routes[parsed.pathname] ?? {}), { status: 200 });
     }),
@@ -50,42 +59,59 @@ function mockBackend() {
   return calls;
 }
 
+function renderPage() {
+  render(
+    <MemoryRouter>
+      <ReportPage user={{ id: 1, username: "exp", role: "expert" }} onLogout={vi.fn()} />
+    </MemoryRouter>,
+  );
+}
+
 describe("ReportPage", () => {
-  it("turns a search into a diagnosis and sends the search id to delete it", async () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("shows the causes and solutions that solved the problems, and the searches per line", async () => {
+    mockBackend();
+    renderPage();
+
+    expect(await screen.findByText(/Causa 3: Riferimenti persi ×1/)).toBeInTheDocument();
+    expect(screen.getByText(/Presa riferimenti ×1/)).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "L01" })).toBeInTheDocument();
+  });
+
+  it("turns a search into a problem prefilled with its text and context, and deletes the search", async () => {
     const calls = mockBackend();
-    render(
-      <MemoryRouter>
-        <ReportPage user={{ id: 1, username: "exp", role: "expert" }} onLogout={vi.fn()} />
-      </MemoryRouter>,
-    );
+    renderPage();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Crea diagnosi da questa ricerca" }));
-    // The symptom comes from what the operator wrote.
-    expect(screen.getByLabelText("Sintomo")).toHaveValue("il robot fischia");
-    await userEvent.type(screen.getByLabelText("Componente (testo mostrato all'operatore)"), "Riduttore");
-    await userEvent.type(screen.getByLabelText("Causa probabile"), "Cuscinetto usurato");
-    await userEvent.type(screen.getByLabelText("Soluzione consigliata"), "Sostituire il cuscinetto");
+    await userEvent.click(await screen.findByRole("button", { name: "Crea problema da questa ricerca" }));
+    expect(screen.getByLabelText(/Problema riscontrato/)).toHaveValue("il robot fischia");
+    expect(screen.getByRole("checkbox", { name: "L01 · Assemblaggio" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "R20 · Robot avvitatore" })).toBeChecked();
+    await userEvent.type(screen.getByLabelText("Causa 1"), "Cuscinetto usurato");
+    await userEvent.type(screen.getByLabelText("Soluzione 1.1"), "Sostituire il cuscinetto");
     await userEvent.click(screen.getByRole("button", { name: "Salva" }));
-    await userEvent.click(screen.getByRole("button", { name: "Lascia in revisione" }));
+    await userEvent.click(screen.getByRole("button", { name: "Convalida subito" }));
 
-    await screen.findByRole("status");
-    const created = calls.find((call) => call.path === "/diagnostics" && call.method === "POST");
+    await screen.findByText(/Problema creato/);
+    const created = calls.find((call) => call.path === "/problems" && call.method === "POST");
     expect(created.search).toBe(`?source_conversation_id=${SESSION.conversation_id}`);
-    expect(created.body).toMatchObject({ symptom_description: "il robot fischia", validation_status: "draft" });
+    expect(created.body).toMatchObject({
+      description: "il robot fischia",
+      causes: [{ description: "Cuscinetto usurato", solutions: [{ description: "Sostituire il cuscinetto" }] }],
+      line_ids: [1],
+      component_ids: [121],
+      validation_status: "validated",
+    });
   });
 
   it("discards a search after confirmation", async () => {
     const calls = mockBackend();
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    render(
-      <MemoryRouter>
-        <ReportPage user={{ id: 1, username: "exp", role: "expert" }} onLogout={vi.fn()} />
-      </MemoryRouter>,
-    );
+    renderPage();
 
     await userEvent.click(await screen.findByRole("button", { name: "Scarta" }));
 
     await screen.findByText("Ricerca scartata.");
-    expect(calls.some((call) => call.method === "DELETE" && call.path === `/diagnosis/sessions/${SESSION.conversation_id}`)).toBe(true);
+    expect(calls.find((call) => call.method === "DELETE").path).toBe(`/chat/sessions/${SESSION.conversation_id}`);
   });
 });

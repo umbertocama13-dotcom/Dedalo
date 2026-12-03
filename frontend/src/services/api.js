@@ -127,13 +127,13 @@ export function getSetupStatus() {
 }
 
 /**
- * Creates the first expert, with plant and line of the installation;
+ * Creates the first expert and the plant (header of the knowledge base);
  * the backend refuses it (409) once any user exists.
  */
-export function runSetup({ username, password, loadSampleDiagnostics, installation }) {
+export function runSetup({ username, password, loadSampleDiagnostics, plantCode, plantName }) {
   return request("/setup", {
     method: "POST",
-    json: { username, password, load_sample_diagnostics: loadSampleDiagnostics, ...installation },
+    json: { username, password, load_sample_diagnostics: loadSampleDiagnostics, plant_code: plantCode, plant_name: plantName },
   });
 }
 
@@ -361,4 +361,173 @@ export function importDiagnosticsCsv(file, { dryRun }) {
   const formData = new FormData();
   formData.append("file", file);
   return request("/diagnostics/import", { method: "POST", formData, params: { dry_run: String(dryRun) } });
+}
+
+// --- Registry (3.0): plant, production lines, stations, components, models, variants ---------------
+
+/** The whole registry, inactive elements included: { plant, lines, stations, components, models, variants }. */
+export function getRegistry() {
+  return request("/registry");
+}
+
+export function savePlant(plant) {
+  return request("/registry/plant", { method: "PUT", json: plant });
+}
+
+export function createLine(line) {
+  return request("/registry/lines", { method: "POST", json: line });
+}
+
+/** Code, name and is_active; the code can change only from here, never from the CSV. */
+export function updateLine(id, line) {
+  return request(`/registry/lines/${id}`, { method: "PUT", json: line });
+}
+
+/** A station cannot change after creation: only is_active, through updateStation. */
+export function createStation(station) {
+  return request("/registry/stations", { method: "POST", json: station });
+}
+
+export function updateStation(id, { isActive }) {
+  return request(`/registry/stations/${id}`, { method: "PUT", json: { is_active: isActive } });
+}
+
+/** A component of a station; its code and station never change afterwards. */
+export function createRegistryComponent(component) {
+  return request("/registry/components", { method: "POST", json: component });
+}
+
+/** Name, component_type, manufacturer_model and is_active. */
+export function updateRegistryComponent(id, component) {
+  return request(`/registry/components/${id}`, { method: "PUT", json: component });
+}
+
+export function createModel(model) {
+  return request("/registry/models", { method: "POST", json: model });
+}
+
+export function updateModel(id, model) {
+  return request(`/registry/models/${id}`, { method: "PUT", json: model });
+}
+
+/** A variant: { model_id, code, line_ids }. */
+export function createVariant(variant) {
+  return request("/registry/variants", { method: "POST", json: variant });
+}
+
+/** Model, lines and is_active; the code never changes. */
+export function updateVariant(id, variant) {
+  return request(`/registry/variants/${id}`, { method: "PUT", json: variant });
+}
+
+/** Resolves to { blob, filename }: the registry CSV, also usable as template. */
+export function exportRegistryCsv() {
+  return request("/registry/export", { asBlob: true });
+}
+
+/** With dryRun true nothing is written: the report lists errors and the changes to confirm (warnings). */
+export function importRegistryCsv(file, { dryRun }) {
+  const formData = new FormData();
+  formData.append("file", file);
+  return request("/registry/import", { method: "POST", formData, params: { dry_run: String(dryRun) } });
+}
+
+// --- Problems (3.0 knowledge base) -----------------------------------------------------------------
+
+export function listProblems({ search, validationStatus } = {}) {
+  return request("/problems", { params: withoutEmptyValues({ search, validation_status: validationStatus }) });
+}
+
+/** With sourceConversationId the logged search it comes from is deleted in the same transaction. */
+export function createProblem(problem, { sourceConversationId } = {}) {
+  return request("/problems", {
+    method: "POST",
+    json: problem,
+    params: sourceConversationId ? { source_conversation_id: sourceConversationId } : undefined,
+  });
+}
+
+/** Replaces the whole problem: texts, causes, solutions, flags, validation status. */
+export function updateProblem(id, problem) {
+  return request(`/problems/${id}`, { method: "PUT", json: problem });
+}
+
+export function validateProblem(id) {
+  return request(`/problems/${id}/validate`, { method: "POST" });
+}
+
+export function deleteProblem(id) {
+  return request(`/problems/${id}`, { method: "DELETE" });
+}
+
+/** Every version of a problem, oldest first (also after it was deleted). */
+export function getProblemHistory(id) {
+  return request(`/problems/${id}/history`);
+}
+
+/** Resolves to { blob, filename }. */
+export function exportProblemsCsv() {
+  return request("/problems/export", { asBlob: true });
+}
+
+/** Resolves to { blob, filename }: one column per active element of the registry and an example row. */
+export function downloadProblemsTemplate() {
+  return request("/problems/import-template", { asBlob: true });
+}
+
+export function importProblemsCsv(file, { dryRun }) {
+  const formData = new FormData();
+  formData.append("file", file);
+  return request("/problems/import", { method: "POST", formData, params: { dry_run: String(dryRun) } });
+}
+
+// --- Chat (3.0) and its log ------------------------------------------------------------------------
+
+/**
+ * One turn of the conversation. The backend keeps no state: the whole history and the
+ * problems excluded by the operator are sent every time.
+ */
+export function chat({ conversationId, lineId, componentId, modelId, variantId, messages, excludedIds }) {
+  return request("/chat", {
+    method: "POST",
+    json: {
+      line_id: lineId,
+      component_id: componentId,
+      model_id: modelId,
+      variant_id: variantId,
+      messages,
+      excluded_problem_ids: excludedIds,
+      conversation_id: conversationId,
+    },
+  });
+}
+
+/** Stores (or overwrites) how a conversation ended, with problem, cause and solution that solved it. */
+export function saveChatOutcome(conversationId, outcome) {
+  return request(`/chat/sessions/${conversationId}/outcome`, { method: "POST", json: outcome });
+}
+
+// Filters shared by the log and the report: { dateFrom, dateTo, lineId, componentId }.
+function chatReportParams({ dateFrom, dateTo, lineId, componentId } = {}) {
+  return withoutEmptyValues({ date_from: dateFrom, date_to: dateTo, line_id: lineId, component_id: componentId });
+}
+
+/** Usage indicators: outcomes, "no match", per line, most used problems with causes and solutions. */
+export function getChatUsageReport({ dateFrom, dateTo, lineId } = {}) {
+  return request("/chat/reports/usage", { params: chatReportParams({ dateFrom, dateTo, lineId }) });
+}
+
+/** Logged searches with their turns; onlyUnanswered = only "no match" or low confidence. */
+export function listChatSessions(filters, { onlyUnanswered }) {
+  return request(onlyUnanswered ? "/chat/reports/unanswered" : "/chat/sessions", { params: chatReportParams(filters) });
+}
+
+/** Resolves to { blob, filename }: one line per turn, to keep the texts before deleting. */
+export function exportChatSessions({ dateFrom, dateTo } = {}) {
+  return request("/chat/sessions/export", { params: chatReportParams({ dateFrom, dateTo }), asBlob: true });
+}
+
+/** Deletes a logged search after adding it to the usage counters. */
+export function discardChatSession(conversationId) {
+  return request(`/chat/sessions/${conversationId}`, { method: "DELETE" });
 }

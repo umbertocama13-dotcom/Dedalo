@@ -15,8 +15,7 @@ export default function TopBar({ user, onLogout }) {
       <nav className="nav">
         <NavLink to="/chat">Diagnosi</NavLink>
         {user.role === "expert" && <NavLink to="/knowledge-base">Knowledge base</NavLink>}
-        {user.role === "expert" && <NavLink to="/assets">Impianti</NavLink>}
-        {user.role === "expert" && <NavLink to="/catalog">Catalogo</NavLink>}
+        {user.role === "expert" && <NavLink to="/registry">Anagrafica</NavLink>}
         {user.role === "expert" && <NavLink to="/reports">Report</NavLink>}
         {user.role === "expert" && <NavLink to="/users">Utenti</NavLink>}
       </nav>

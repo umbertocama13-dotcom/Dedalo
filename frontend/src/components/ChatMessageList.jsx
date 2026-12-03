@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import DiagnosisResult from "./DiagnosisResult.jsx";
+import ProblemResult from "./ProblemResult.jsx";
 
 /**
  * Conversation history: operator messages, answers and errors.
@@ -23,7 +23,7 @@ export default function ChatMessageList({ messages, loading, onSelect }) {
   if (messages.length === 0 && !loading) {
     return (
       <div className="messages empty">
-        Seleziona stazione e macchina (e la famiglia o la fase, se le conosci), poi descrivi il sintomo con parole tue.
+        Scegli la linea (e il componente o il modello, se li conosci), poi descrivi il problema con parole tue.
       </div>
     );
   }
@@ -41,7 +41,7 @@ export default function ChatMessageList({ messages, loading, onSelect }) {
             </>
           )}
           {message.role === "assistant" && (
-            <DiagnosisResult
+            <ProblemResult
               response={message.response}
               interactive={!loading && message.id === latestAnswerId}
               onSelect={onSelect}

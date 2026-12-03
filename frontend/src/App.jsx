@@ -3,12 +3,11 @@ import { Navigate, Route, Routes } from "react-router-dom";
 
 import LoginWarning from "./components/LoginWarning.jsx";
 import AboutPage from "./pages/AboutPage.jsx";
-import AssetsPage from "./pages/AssetsPage.jsx";
-import CatalogPage from "./pages/CatalogPage.jsx";
 import ChatPage from "./pages/ChatPage.jsx";
 import KnowledgeBasePage from "./pages/KnowledgeBasePage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import PasswordPage from "./pages/PasswordPage.jsx";
+import RegistryPage from "./pages/RegistryPage.jsx";
 import ReportPage from "./pages/ReportPage.jsx";
 import SetupPage from "./pages/SetupPage.jsx";
 import UsersPage from "./pages/UsersPage.jsx";
@@ -100,8 +99,7 @@ export default function App() {
         />
         <Route path="/knowledge-base" element={expertOnly(<KnowledgeBasePage user={user} onLogout={handleLogout} />)} />
         <Route path="/users" element={expertOnly(<UsersPage user={user} onLogout={handleLogout} />)} />
-        <Route path="/assets" element={expertOnly(<AssetsPage user={user} onLogout={handleLogout} />)} />
-        <Route path="/catalog" element={expertOnly(<CatalogPage user={user} onLogout={handleLogout} />)} />
+        <Route path="/registry" element={expertOnly(<RegistryPage user={user} onLogout={handleLogout} />)} />
         <Route path="/reports" element={expertOnly(<ReportPage user={user} onLogout={handleLogout} />)} />
         <Route path="/about" element={user ? <AboutPage user={user} onLogout={handleLogout} /> : <Navigate to="/login" replace />} />
         <Route

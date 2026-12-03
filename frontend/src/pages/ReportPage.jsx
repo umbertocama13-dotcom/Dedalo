@@ -1,47 +1,38 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
-import DiagnosticForm from "../components/DiagnosticForm.jsx";
-import SessionList from "../components/SessionList.jsx";
-import StationMachineSelector from "../components/StationMachineSelector.jsx";
+import ChatSessionList from "../components/ChatSessionList.jsx";
+import ChatUsageSummary from "../components/ChatUsageSummary.jsx";
+import ProblemForm from "../components/ProblemForm.jsx";
 import TopBar from "../components/TopBar.jsx";
-import UsageSummary from "../components/UsageSummary.jsx";
 import ValidationDialog from "../components/ValidationDialog.jsx";
 import { useAuthGuard } from "../hooks/useAuthGuard.js";
 import {
-  createAsset,
-  createComponent,
-  createDiagnostic,
-  discardSession,
-  exportLoggedSessions,
-  getFamilies,
-  getPhases,
-  getUsageReport,
-  listAssets,
-  listComponents,
-  listLoggedSessions,
+  createProblem,
+  discardChatSession,
+  exportChatSessions,
+  getChatUsageReport,
+  getRegistry,
+  listChatSessions,
 } from "../services/api.js";
-import { assetsOfType, childrenOf } from "../utils/assetTree.js";
+import { codeLabel } from "../utils/registry.js";
 import { saveBlob } from "../utils/saveFile.js";
 
-const EMPTY_FILTERS = { dateFrom: "", dateTo: "", familyId: null, stationId: null, machineId: null };
+const EMPTY_FILTERS = { dateFrom: "", dateTo: "", lineId: null };
 
 /**
- * Expert screen of the consultation log: usage indicators, the searches still to analyse
- * (by default only those without a sure answer: the gaps of the knowledge base), and the
- * two ways to close one: write a diagnosis from it, or discard it.
+ * Expert screen of the consultation log: usage indicators, the searches still to analyse (by
+ * default only those without a sure answer: the gaps of the knowledge base), and the two ways
+ * to close one: write a problem from it, or discard it.
  *
  * @param {{ user: { username: string, role: string }, onLogout: () => void }} props
  */
 export default function ReportPage({ user, onLogout }) {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [onlyUnanswered, setOnlyUnanswered] = useState(true);
+  const [registry, setRegistry] = useState(null);
   const [report, setReport] = useState(null);
   const [sessions, setSessions] = useState([]);
-  const [families, setFamilies] = useState([]);
-  const [phasesByFamily, setPhasesByFamily] = useState({});
-  const [assets, setAssets] = useState([]);
-  const [components, setComponents] = useState([]);
-  // Search being turned into a diagnosis: { session, initial } or null.
+  // Search being turned into a problem: { session, initial } or null.
   const [drafting, setDrafting] = useState(null);
   const [pendingValues, setPendingValues] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -51,36 +42,19 @@ export default function ReportPage({ user, onLogout }) {
   const [reloadKey, setReloadKey] = useState(0);
   const guarded = useAuthGuard(onLogout);
 
-  const fetchContext = useCallback(async () => {
-    const [loadedFamilies, loadedAssets, loadedComponents] = await Promise.all([
-      guarded(getFamilies)(),
-      guarded(listAssets)(),
-      guarded(listComponents)(),
-    ]);
-    const phases = await Promise.all(loadedFamilies.map((family) => guarded(getPhases)(family.id)));
-    return { loadedFamilies, loadedAssets, loadedComponents, phases };
-  }, [guarded]);
-
-  function applyContext({ loadedFamilies, loadedAssets, loadedComponents, phases }) {
-    setFamilies(loadedFamilies);
-    setPhasesByFamily(Object.fromEntries(loadedFamilies.map((family, index) => [family.id, phases[index]])));
-    setAssets(loadedAssets);
-    setComponents(loadedComponents);
-  }
-
   useEffect(() => {
     let ignore = false;
-    fetchContext()
-      .then((context) => !ignore && applyContext(context))
+    guarded(getRegistry)()
+      .then((loaded) => !ignore && setRegistry(loaded))
       .catch((err) => !ignore && setError(err.message));
     return () => {
       ignore = true;
     };
-  }, [fetchContext]);
+  }, [guarded]);
 
   useEffect(() => {
     let ignore = false;
-    Promise.all([guarded(getUsageReport)(filters), guarded(listLoggedSessions)(filters, { onlyUnanswered })])
+    Promise.all([guarded(getChatUsageReport)(filters), guarded(listChatSessions)(filters, { onlyUnanswered })])
       .then(([loadedReport, loadedSessions]) => {
         if (!ignore) {
           setReport(loadedReport);
@@ -103,7 +77,7 @@ export default function ReportPage({ user, onLogout }) {
       return;
     }
     try {
-      await guarded(discardSession)(session.conversation_id);
+      await guarded(discardChatSession)(session.conversation_id);
       setMessage("Ricerca scartata.");
       setReloadKey((key) => key + 1);
     } catch (err) {
@@ -115,10 +89,11 @@ export default function ReportPage({ user, onLogout }) {
     setFormError(null);
     setDrafting({
       session,
+      // The first sentence of the operator and the context of the search, to be completed by the expert.
       initial: {
-        symptom_description: session.turns[0]?.operator_text ?? "",
-        family_id: session.family_id,
-        cycle_phase_id: session.cycle_phase_id,
+        description: session.turns[0]?.operator_text ?? "",
+        line_ids: [session.line_id],
+        component_ids: session.component_id ? [session.component_id] : [],
       },
     });
   }
@@ -130,9 +105,9 @@ export default function ReportPage({ user, onLogout }) {
     setFormError(null);
     try {
       // The search is deleted in the same transaction: if the creation fails, it stays.
-      await guarded(createDiagnostic)(values, { sourceConversationId: drafting.session.conversation_id });
+      await guarded(createProblem)(values, { sourceConversationId: drafting.session.conversation_id });
       setDrafting(null);
-      setMessage("Diagnosi creata: la ricerca è stata conteggiata ed eliminata.");
+      setMessage("Problema creato: la ricerca è stata conteggiata ed eliminata.");
       setReloadKey((key) => key + 1);
     } catch (err) {
       setFormError(err.message);
@@ -141,17 +116,10 @@ export default function ReportPage({ user, onLogout }) {
     }
   }
 
-  async function refreshRegistry() {
-    applyContext(await fetchContext());
-  }
-
   async function handleExport() {
-    const { blob, filename } = await guarded(exportLoggedSessions)(filters);
+    const { blob, filename } = await guarded(exportChatSessions)(filters);
     saveBlob(blob, filename);
   }
-
-  const stations = assetsOfType(assets, "station");
-  const machines = filters.stationId === null ? [] : childrenOf(assets, filters.stationId);
 
   return (
     <div className="kb-page">
@@ -169,35 +137,27 @@ export default function ReportPage({ user, onLogout }) {
               <input type="date" value={filters.dateTo} onChange={(event) => setFilter({ dateTo: event.target.value })} />
             </label>
             <label>
-              Famiglia
+              Linea
               <select
-                value={filters.familyId ?? ""}
-                onChange={(event) => setFilter({ familyId: event.target.value === "" ? null : Number(event.target.value) })}
+                value={filters.lineId ?? ""}
+                onChange={(event) => setFilter({ lineId: event.target.value === "" ? null : Number(event.target.value) })}
               >
                 <option value="">Tutte</option>
-                {families.map((family) => (
-                  <option key={family.id} value={family.id}>
-                    {family.family_name}
+                {(registry?.lines ?? []).map((line) => (
+                  <option key={line.id} value={line.id}>
+                    {codeLabel(line)}
                   </option>
                 ))}
               </select>
             </label>
           </div>
-          <StationMachineSelector
-            stations={stations}
-            machines={machines}
-            stationId={filters.stationId}
-            machineId={filters.machineId}
-            onStationChange={(id) => setFilter({ stationId: id, machineId: null })}
-            onMachineChange={(id) => setFilter({ machineId: id })}
-          />
-          <p className="hint">Gli indicatori comprendono anche le ricerche già eliminate. Il filtro macchina vale solo per l'elenco.</p>
+          <p className="hint">Gli indicatori comprendono anche le ricerche già eliminate.</p>
           {error && (
             <p className="error" role="alert">
               {error}
             </p>
           )}
-          {report && <UsageSummary report={report} />}
+          {report && <ChatUsageSummary report={report} />}
         </section>
 
         <section className="card">
@@ -220,31 +180,18 @@ export default function ReportPage({ user, onLogout }) {
             </p>
           )}
           {pendingValues && <ValidationDialog onChoose={saveWithStatus} onCancel={() => setPendingValues(null)} />}
-          {drafting && (
-            <DiagnosticForm
+          {drafting && registry && (
+            <ProblemForm
               key={drafting.session.conversation_id}
               initial={drafting.initial}
-              families={families}
-              phasesByFamily={phasesByFamily}
-              assets={assets}
-              components={components}
-              onCreateAsset={async (asset) => {
-                const created = await guarded(createAsset)(asset);
-                await refreshRegistry();
-                return created;
-              }}
-              onCreateComponent={async (component) => {
-                const created = await guarded(createComponent)(component);
-                await refreshRegistry();
-                return created;
-              }}
+              registry={registry}
               saving={saving}
               error={formError}
               onSubmit={setPendingValues}
               onCancel={() => setDrafting(null)}
             />
           )}
-          <SessionList sessions={sessions} onCreateDiagnostic={handleCreateFrom} onDiscard={handleDiscard} />
+          <ChatSessionList sessions={sessions} onCreateProblem={handleCreateFrom} onDiscard={handleDiscard} />
         </section>
       </main>
     </div>

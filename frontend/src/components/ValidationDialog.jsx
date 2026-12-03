@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 
 /**
- * Asked every time an expert saves a diagnostic: validate it now (the chat proposes it at
- * once) or leave it in review (a draft, invisible to operators until someone validates it).
+ * Asked every time an expert saves a problem: validate it now (the chat proposes it at once)
+ * or leave it in review (a draft, invisible to operators until someone validates it).
  *
  * A native <dialog> shown as modal: it traps the focus and closes with Esc by itself.
  *
@@ -34,9 +34,9 @@ export default function ValidationDialog({ onChoose, onCancel }) {
         onCancel();
       }}
     >
-      <h3 id="validation-title">Convalidare la diagnosi?</h3>
+      <h3 id="validation-title">Convalidare il problema?</h3>
       <p>
-        <strong>Convalida subito</strong>: gli operatori la vedono da adesso in chat. <strong>Lascia in revisione</strong>:
+        <strong>Convalida subito</strong>: gli operatori lo vedono da adesso in chat. <strong>Lascia in revisione</strong>:
         resta una bozza, non compare in chat finché un esperto non preme «Valida».
       </p>
       <div className="form-actions">
