@@ -117,6 +117,61 @@ def export_rows_csv(columns: Sequence[str], rows: Iterable[Mapping[str, Any]]) -
     return buffer.getvalue().encode("utf-8-sig")
 
 
+@dataclass
+class CsvTable:
+    """A CSV file read as text cells, before any check of its columns.
+
+    Attributes:
+        header: Header cells, trimmed (case kept).
+        rows: (line where the row starts, trimmed cells) of every non-empty data row.
+        errors: Empty file, missing data rows or too many rows.
+    """
+
+    header: list[str] = field(default_factory=list)
+    rows: list[tuple[int, list[str]]] = field(default_factory=list)
+    errors: list[CsvError] = field(default_factory=list)
+
+
+def read_csv_table(data: bytes, max_rows: int = MAX_ROWS) -> CsvTable:
+    """Reads any CSV file with the tolerant rules of the import: encoding, separator, formulas.
+
+    UTF-8 (with or without BOM) or Windows-1252; ";" or "," as separator (whichever the
+    header uses more); empty rows skipped; the apostrophe added by the export in front of
+    formula-like cells removed.
+
+    Args:
+        data: Raw file content.
+        max_rows: Maximum number of data rows accepted.
+
+    Returns:
+        Header and rows, or the errors that prevent reading them.
+    """
+    text = _decode(data)
+    if not text.strip():
+        return CsvTable(errors=[CsvError(line=1, column=None, message="Il file è vuoto.")])
+
+    first_line = text.splitlines()[0]
+    delimiter = ";" if first_line.count(";") >= first_line.count(",") else ","
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
+    table = CsvTable(header=[cell.strip() for cell in next(reader)])
+    # reader.line_num counts physical lines, so a cell spanning several lines is still
+    # reported at the line where its row starts.
+    next_row_line = reader.line_num + 1
+    for values in reader:
+        line = next_row_line
+        next_row_line = reader.line_num + 1
+        # Excel often exports empty trailing rows such as ";;;;;;;".
+        if not any(value.strip() for value in values):
+            continue
+        if len(table.rows) == max_rows:
+            table.errors.append(CsvError(line=line, column=None, message=f"Troppe righe: il massimo per un file è {max_rows}."))
+            break
+        table.rows.append((line, [_unprotect_formula(value.strip()) for value in values]))
+    if not table.rows and not table.errors:
+        table.errors.append(CsvError(line=2, column=None, message="Il file non contiene righe di dati."))
+    return table
+
+
 def parse_diagnostics_csv(data: bytes, max_rows: int = MAX_ROWS) -> ParsedCsv:
     """Reads and validates a diagnostics CSV file, without touching the database.
 

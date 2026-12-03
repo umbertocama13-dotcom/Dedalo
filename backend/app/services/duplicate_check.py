@@ -25,7 +25,7 @@ class NearDuplicate:
     line: int
     symptom: str
     similar_to: str
-    # Where the similar text is: "file:<line>" or "diagnosis:<id>".
+    # Where the similar text is: "file:<line>", or "<existing_label>:<id>" for a stored text.
     source: str
     similarity: float
 
@@ -35,6 +35,7 @@ def find_near_duplicates(
     file_rows: Sequence[tuple[int, str]],
     existing: Sequence[tuple[int, str]],
     threshold: float,
+    existing_label: str = "diagnosis",
 ) -> list[NearDuplicate]:
     """Finds, for each file row, the most similar other symptom above the threshold.
 
@@ -43,13 +44,14 @@ def find_near_duplicates(
         file_rows: (line, symptom) of the rows being imported.
         existing: (diagnostic id, symptom) already in the knowledge base.
         threshold: Minimum cosine similarity (0-1) to flag a pair.
+        existing_label: Prefix of the source of an existing text ("diagnosis:12", "problem:12").
 
     Returns:
         At most one warning per file row, in file order.
     """
     if not file_rows:
         return []
-    others = [(f"diagnosis:{diagnostic_id}", text) for diagnostic_id, text in existing]
+    others = [(f"{existing_label}:{diagnostic_id}", text) for diagnostic_id, text in existing]
     others += [(f"file:{line}", text) for line, text in file_rows]
     row_vectors = _normalized(cache.document_vectors([text for _, text in file_rows]))
     other_vectors = _normalized(cache.document_vectors([text for _, text in others]))

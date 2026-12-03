@@ -2,9 +2,11 @@
 components and models); writing is expert-only. There is no DELETE: elements are
 deactivated, never deleted."""
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Response, UploadFile, status
 
 from app.dependencies import CurrentUser, DbConnection, ExpertUser
+from app.routes.downloads import CSV_RESPONSES, csv_download
+from app.schemas.imports import CsvImportReport
 from app.schemas.registry import (
     ComponentIn,
     ComponentOut,
@@ -25,7 +27,7 @@ from app.schemas.registry import (
     VariantOut,
     VariantUpdate,
 )
-from app.services import registry_service
+from app.services import registry_import_service, registry_service
 
 router = APIRouter(prefix="/registry", tags=["registry"])
 
@@ -34,6 +36,25 @@ router = APIRouter(prefix="/registry", tags=["registry"])
 def get_registry(_: CurrentUser, connection: DbConnection) -> RegistryOut:
     """The whole registry, inactive elements included (the client filters them)."""
     return registry_service.get_registry(connection)
+
+
+@router.get("/export", response_class=Response, responses=CSV_RESPONSES)
+def export_registry(_: ExpertUser, connection: DbConnection) -> Response:
+    """Downloads the registry as CSV, also usable as template (expert only)."""
+    return csv_download(registry_import_service.export_registry_csv(connection), "dedalo_anagrafica.csv")
+
+
+@router.post("/import", response_model=CsvImportReport)
+def import_registry(_: ExpertUser, connection: DbConnection, file: UploadFile, dry_run: bool = True) -> CsvImportReport:
+    """Imports the registry from a CSV file (expert only).
+
+    With dry_run=true (the default) nothing is written and the report shows what would change,
+    changes to existing elements included (warnings). With dry_run=false the file is written
+    only if it has no errors (otherwise 400).
+    """
+    # One byte more than the limit is enough to know the file is too large without reading all of it.
+    data = file.file.read(registry_import_service.MAX_FILE_BYTES + 1)
+    return registry_import_service.import_registry_csv(connection, data, dry_run=dry_run)
 
 
 @router.put("/plant", response_model=PlantOut)
