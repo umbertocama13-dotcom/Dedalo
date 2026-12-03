@@ -6,6 +6,9 @@
 * The outcome can be given and changed any time: the last one counts. A resolved outcome may
   name the problem, its cause number and the solution number that solved it; they are
   checked against the problem as it is now.
+* Sessions stay until an expert deletes them, one by one: by discarding them or by turning
+  them into a new problem. Before the delete, the session is folded into
+  ``chat_usage_counters`` in the same transaction, so the usage indicators never lose it.
 
 Status codes: 404 for a conversation or a problem that does not exist, 400 for a cause or
 solution number the problem does not have.
@@ -13,6 +16,8 @@ solution number the problem does not have.
 
 import json
 import logging
+from datetime import date
+from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import Connection
@@ -20,8 +25,30 @@ from sqlalchemy import Connection
 from app.config import Settings
 from app.repositories import chat_log_repository, problems_repository
 from app.schemas.chat import ChatOutcomeIn, ChatOutcomeOut, ChatRequest, ChatResponse
+from app.schemas.chat_log import ChatSessionOut, ChatTurnOut
+from app.services.csv_service import export_rows_csv
 
 logger = logging.getLogger(__name__)
+
+EXPORT_COLUMNS = (
+    "conversation_id",
+    "started_at",
+    "username",
+    "line_code",
+    "component_code",
+    "model_name",
+    "variant_code",
+    "turn_index",
+    "operator_text",
+    "status",
+    "confidence",
+    "hypotheses",
+    "outcome",
+    "resolved_problem_id",
+    "resolved_cause_position",
+    "resolved_solution_position",
+    "outcome_note",
+)
 
 
 def record_turn(connection: Connection, request: ChatRequest, response: ChatResponse, user_id: int, settings: Settings) -> None:
@@ -135,3 +162,98 @@ def _check_resolution(connection: Connection, data: ChatOutcomeIn) -> None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=f"The cause has no solution {data.resolved_solution_position}"
         )
+
+
+def get_session(connection: Connection, conversation_id: str) -> ChatSessionOut:
+    """Fetches a logged session with its turns.
+
+    Raises:
+        HTTPException: 404 if it is not in the log.
+    """
+    row = chat_log_repository.get_session_view(connection, conversation_id)
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found in the log")
+    return _with_turns(connection, row)
+
+
+def list_sessions(connection: Connection, **filters: Any) -> list[ChatSessionOut]:
+    """Lists the sessions still in the log, newest first, with their turns.
+
+    Args:
+        connection: Open database connection.
+        **filters: Filters of ``chat_log_repository.list_sessions``.
+    """
+    return [_with_turns(connection, row) for row in chat_log_repository.list_sessions(connection, **filters)]
+
+
+def discard_session(connection: Connection, conversation_id: str) -> None:
+    """Folds a session into the usage counters, then deletes it with its turns.
+
+    Both happen in the caller's transaction: if anything fails, neither is kept.
+
+    Raises:
+        HTTPException: 404 if it is not in the log.
+    """
+    row = chat_log_repository.get_session(connection, conversation_id)
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found in the log")
+    chat_log_repository.increment_counter(
+        connection,
+        {
+            "stat_date": _as_date(row["started_at"]),
+            "line_id": row["line_id"],
+            "component_id": row["component_id"] or 0,
+            "model_id": row["model_id"] or 0,
+            "variant_id": row["variant_id"] or 0,
+            "outcome": row["outcome"],
+            "last_status": row["last_status"],
+            "last_confidence": row["last_confidence"] or "none",
+            "resolved_problem_id": row["resolved_problem_id"] or 0,
+            "resolved_cause_position": row["resolved_cause_position"] or 0,
+            "resolved_solution_position": row["resolved_solution_position"] or 0,
+        },
+    )
+    chat_log_repository.delete_session(connection, row["id"])
+
+
+def export_sessions_csv(connection: Connection, **filters: Any) -> bytes:
+    """Exports the sessions still in the log as CSV, one line per turn.
+
+    Meant to be used before deleting: the deleted sessions keep only their counters, and the
+    operators' sentences are what the calibration of the thresholds needs.
+
+    Args:
+        connection: Open database connection.
+        **filters: Filters of ``chat_log_repository.list_sessions``.
+
+    Returns:
+        The CSV file content.
+    """
+    rows = []
+    for session in list_sessions(connection, **filters):
+        base = session.model_dump(exclude={"turns"})
+        for turn in session.turns:
+            hypotheses = json.loads(turn.hypotheses_json)
+            rows.append(
+                {
+                    **base,
+                    "turn_index": turn.turn_index,
+                    "operator_text": turn.operator_text,
+                    "status": turn.status,
+                    "confidence": turn.confidence,
+                    "hypotheses": " ".join(f"{item['problem_id']}:{item['probability']}%" for item in hypotheses),
+                }
+            )
+    return export_rows_csv(EXPORT_COLUMNS, rows)
+
+
+def _with_turns(connection: Connection, row: dict[str, Any]) -> ChatSessionOut:
+    turns = [ChatTurnOut.model_validate(turn) for turn in chat_log_repository.list_turns(connection, row["id"])]
+    return ChatSessionOut.model_validate({**row, "turns": turns})
+
+
+def _as_date(value: Any) -> date:
+    """Turns started_at into a date (SQLite may return the DATETIME as text)."""
+    if isinstance(value, str):
+        return date.fromisoformat(value[:10])
+    return value.date()

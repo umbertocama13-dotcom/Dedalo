@@ -2,6 +2,7 @@
 validation and history are expert-only."""
 
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Query, Request, Response, UploadFile, status
 
@@ -71,9 +72,16 @@ def get_problem(problem_id: int, _: CurrentUser, connection: DbConnection) -> Pr
 
 
 @router.post("", response_model=ProblemOut, status_code=status.HTTP_201_CREATED)
-def create_problem(body: ProblemIn, expert: ExpertUser, connection: DbConnection) -> ProblemOut:
-    """Creates a problem with its causes, solutions and flags (expert only)."""
-    return problem_service.create_problem(connection, body, created_by=expert.id)
+def create_problem(
+    body: ProblemIn, expert: ExpertUser, connection: DbConnection, source_conversation_id: UUID | None = None
+) -> ProblemOut:
+    """Creates a problem with its causes, solutions and flags (expert only).
+
+    With source_conversation_id the logged search it was written from is deleted in the same
+    transaction (after being folded into the usage counters).
+    """
+    source = str(source_conversation_id) if source_conversation_id is not None else None
+    return problem_service.create_problem(connection, body, created_by=expert.id, source_conversation_id=source)
 
 
 @router.put("/{problem_id}", response_model=ProblemOut)

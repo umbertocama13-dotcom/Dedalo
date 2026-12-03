@@ -137,6 +137,7 @@ def upgrade() -> None:
         "last_confidence",
         "resolved_problem_id",
         "resolved_cause_position",
+        "resolved_solution_position",
     )
     op.create_table(
         "chat_usage_counters",
@@ -151,6 +152,7 @@ def upgrade() -> None:
         sa.Column("last_confidence", sa.String(4), nullable=False, server_default="none"),
         sa.Column("resolved_problem_id", ID, nullable=False, server_default="0"),
         sa.Column("resolved_cause_position", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("resolved_solution_position", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("session_count", sa.Integer(), nullable=False),
         sa.UniqueConstraint(*dimensions, name="uq_chat_usage_counters_dimensions"),
         **TABLE_OPTIONS,

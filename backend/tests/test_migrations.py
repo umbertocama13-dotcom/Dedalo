@@ -261,6 +261,7 @@ EXPECTED_COLUMNS = {
         ("last_confidence", False),
         ("resolved_problem_id", False),
         ("resolved_cause_position", False),
+        ("resolved_solution_position", False),
         ("session_count", False),
     ],
 }
@@ -421,6 +422,7 @@ EXPECTED_UNIQUE_CONSTRAINTS = {
             "last_confidence",
             "resolved_problem_id",
             "resolved_cause_position",
+            "resolved_solution_position",
         ],
     ),
 }

@@ -21,8 +21,9 @@ from typing import Any
 from fastapi import HTTPException, status
 from sqlalchemy import Connection
 
-from app.repositories import problems_repository, registry_repository
+from app.repositories import chat_log_repository, problems_repository, registry_repository
 from app.schemas.problems import ProblemContent, ProblemHistoryOut, ProblemIn, ProblemOut
+from app.services import chat_log_service
 
 
 def list_problems(
@@ -53,26 +54,42 @@ def get_problem(connection: Connection, problem_id: int) -> ProblemOut:
     return ProblemOut.model_validate(row)
 
 
-def create_problem(connection: Connection, data: ProblemIn, created_by: int, operation: str = "create") -> ProblemOut:
-    """Creates a problem with its causes, solutions and flags.
+def create_problem(
+    connection: Connection,
+    data: ProblemIn,
+    created_by: int,
+    operation: str = "create",
+    source_conversation_id: str | None = None,
+) -> ProblemOut:
+    """Creates a problem with its causes, solutions and flags, optionally from a logged search.
+
+    With ``source_conversation_id`` the logged search is folded into the usage counters and
+    deleted in the same transaction as the creation: if one fails, neither happens.
 
     Args:
         connection: Open database connection.
         data: The whole problem.
         created_by: Expert creating it.
         operation: Recorded in the history: "create", or "import" for the CSV.
+        source_conversation_id: Logged search the problem was written from.
 
     Returns:
         The stored problem.
 
     Raises:
-        HTTPException: 404 for an unknown flagged element, 400 for an inactive one or a
-            component whose line is not flagged.
+        HTTPException: 404 for an unknown flagged element or source search, 400 for an
+            inactive element or a component whose line is not flagged.
     """
+    # Checked first, so a wrong id fails before anything is written.
+    if source_conversation_id is not None and chat_log_repository.get_session(connection, source_conversation_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found in the log")
     components = _check_flags(connection, data, current=None)
     problem_id = problems_repository.insert_problem(connection, data.description, data.validation_status, created_by)
     _write_content(connection, problem_id, data, components)
-    return _record(connection, problem_id, operation, created_by)
+    problem = _record(connection, problem_id, operation, created_by)
+    if source_conversation_id is not None:
+        chat_log_service.discard_session(connection, source_conversation_id)
+    return problem
 
 
 def update_problem(
