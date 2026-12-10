@@ -47,3 +47,19 @@ packaging/windows/output/
 # OS files
 .DS_Store
 Thumbs.db
+# Server install: the customer's certificate and the database backups
+docker/nginx/certs/
+backups/
+
+# Calibration fixtures of a customer: they contain the operators' sentences
+calibrazione/
+
+# Manual database backups (contain real data)
+dedalo-backup-*.sql
+
+# Linux packages built by packaging/linux/build.sh
+packaging/linux/output/
+packaging/linux/dist/
+
+# Personal notes of the supplier (not part of the project)
+NOTE_PACCHETTO_LINUX.md

@@ -1,0 +1,406 @@
+{
+ "description": "Operator-style queries on the sample data (database/sample_registry.csv and sample_problems.csv loaded into an empty database, so problem ids are the row numbers of sample_problems.csv). The context is given by codes: line, and optionally component (code within the line), model (name) and variant (code). kind=match: at least one expected id must be among the top candidates. kind=no_match: no candidate may look certain. kind=negation: none of the forbidden ids may pass the threshold (other ids are allowed). A case with known_limit documents a known failure: the tests skip it.",
+ "queries": [
+  {
+   "id": "p01",
+   "kind": "match",
+   "query": "il robot appoggia il pezzo fuori posto",
+   "line": "L01",
+   "expected": [
+    1
+   ]
+  },
+  {
+   "id": "p02",
+   "kind": "match",
+   "query": "il manipolatore sbaglia la posizione di deposito del pezzo",
+   "line": "L02",
+   "expected": [
+    1
+   ]
+  },
+  {
+   "id": "p03",
+   "kind": "match",
+   "query": "la vite non si stringe, l'avvitatore dà errore di coppia",
+   "line": "L01",
+   "model": "Motore 4500",
+   "expected": [
+    2
+   ]
+  },
+  {
+   "id": "p04",
+   "kind": "match",
+   "query": "l'avvitatore va in allarme coppia bassa e la vite rimane allentata",
+   "line": "L01",
+   "component": "AV20",
+   "expected": [
+    2
+   ]
+  },
+  {
+   "id": "p05",
+   "kind": "match",
+   "query": "il nastro si blocca ogni tanto e poi riparte",
+   "line": "L03",
+   "expected": [
+    3
+   ]
+  },
+  {
+   "id": "p06",
+   "kind": "match",
+   "query": "il trasportatore si arresta da solo ogni tanto",
+   "line": "L01",
+   "expected": [
+    3
+   ]
+  },
+  {
+   "id": "p07",
+   "kind": "match",
+   "query": "manca pressione all'aria, il manometro segna poco",
+   "line": "L02",
+   "expected": [
+    4
+   ]
+  },
+  {
+   "id": "p08",
+   "kind": "match",
+   "query": "l'impianto pneumatico non ha abbastanza pressione",
+   "line": "L03",
+   "expected": [
+    4
+   ]
+  },
+  {
+   "id": "p09",
+   "kind": "match",
+   "query": "premo start ma la macchina non parte",
+   "line": "L01",
+   "expected": [
+    5
+   ]
+  },
+  {
+   "id": "p10",
+   "kind": "match",
+   "query": "non riesco ad avviare la linea, il pulsante verde non fa niente",
+   "line": "L02",
+   "expected": [
+    5
+   ]
+  },
+  {
+   "id": "p11",
+   "kind": "match",
+   "query": "il collaudo dà scarto per perdita anche sui pezzi buoni",
+   "line": "L01",
+   "expected": [
+    6
+   ]
+  },
+  {
+   "id": "p12",
+   "kind": "match",
+   "query": "il banco di prova tenuta boccia pezzi che sono conformi",
+   "line": "L01",
+   "component": "CT30",
+   "expected": [
+    6
+   ]
+  },
+  {
+   "id": "p13",
+   "kind": "match",
+   "query": "il tornio vibra molto quando sgrossa",
+   "line": "L02",
+   "expected": [
+    7
+   ]
+  },
+  {
+   "id": "p14",
+   "kind": "match",
+   "query": "allarme vibrazioni sul tornio CNC in sgrossatura",
+   "line": "L02",
+   "component": "TR20",
+   "expected": [
+    7
+   ]
+  },
+  {
+   "id": "p15",
+   "kind": "match",
+   "query": "le quote del diametro escono fuori tolleranza",
+   "line": "L02",
+   "model": "Albero A20",
+   "expected": [
+    8
+   ]
+  },
+  {
+   "id": "p16",
+   "kind": "match",
+   "query": "il pezzo tornito ha il diametro sbagliato",
+   "line": "L02",
+   "expected": [
+    8
+   ]
+  },
+  {
+   "id": "p17",
+   "kind": "match",
+   "query": "la pressa non riesce a piantare la boccola fino in fondo",
+   "line": "L02",
+   "expected": [
+    9
+   ]
+  },
+  {
+   "id": "p18",
+   "kind": "match",
+   "query": "forza di piantaggio insufficiente sulla pressa",
+   "line": "L02",
+   "component": "PR30",
+   "expected": [
+    9
+   ]
+  },
+  {
+   "id": "p19",
+   "kind": "match",
+   "query": "la pressa si blocca per la fotocellula di sicurezza ma davanti non c'è nessuno",
+   "line": "L02",
+   "expected": [
+    10
+   ]
+  },
+  {
+   "id": "p20",
+   "kind": "match",
+   "query": "i pezzi dopo il lavaggio sono ancora umidi",
+   "line": "L02",
+   "expected": [
+    11
+   ]
+  },
+  {
+   "id": "p21",
+   "kind": "match",
+   "query": "la lavatrice non asciuga i pezzi",
+   "line": "L02",
+   "expected": [
+    11
+   ]
+  },
+  {
+   "id": "p22",
+   "kind": "match",
+   "query": "le buste non sono sigillate bene e si aprono",
+   "line": "L03",
+   "expected": [
+    12
+   ]
+  },
+  {
+   "id": "p23",
+   "kind": "match",
+   "query": "la saldatura del film della flow-pack è debole",
+   "line": "L03",
+   "expected": [
+    12
+   ]
+  },
+  {
+   "id": "p24",
+   "kind": "match",
+   "query": "il film si rompe mentre si svolge la bobina",
+   "line": "L03",
+   "expected": [
+    13
+   ]
+  },
+  {
+   "id": "p25",
+   "kind": "match",
+   "query": "i cartoni sul pallet sono impilati di traverso",
+   "line": "L03",
+   "expected": [
+    14
+   ]
+  },
+  {
+   "id": "p26",
+   "kind": "match",
+   "query": "il pallettizzatore mette i cartoni storti",
+   "line": "L03",
+   "component": "PL30",
+   "expected": [
+    14
+   ]
+  },
+  {
+   "id": "p27",
+   "kind": "match",
+   "query": "il robot si ferma con allarme di urto appena parte il ciclo",
+   "line": "L01",
+   "expected": [
+    15
+   ]
+  },
+  {
+   "id": "p28",
+   "kind": "match",
+   "query": "all'avvio del ciclo il robot segnala collisione",
+   "line": "L02",
+   "expected": [
+    15
+   ]
+  },
+  {
+   "id": "p29",
+   "kind": "match",
+   "query": "lo schermo touch del pannello non risponde",
+   "line": "L03",
+   "expected": [
+    16
+   ]
+  },
+  {
+   "id": "p30",
+   "kind": "match",
+   "query": "il pannello operatore è congelato",
+   "line": "L01",
+   "expected": [
+    16
+   ]
+  },
+  {
+   "id": "p31",
+   "kind": "match",
+   "query": "persa la comunicazione con il PLC",
+   "line": "L02",
+   "expected": [
+    17
+   ]
+  },
+  {
+   "id": "p32",
+   "kind": "match",
+   "query": "il motore scotta e c'è puzza di bruciato",
+   "line": "L03",
+   "expected": [
+    18
+   ]
+  },
+  {
+   "id": "p33",
+   "kind": "match",
+   "query": "il robot di carico non vede il pezzo sul nastro",
+   "line": "L01",
+   "model": "Motore 4600",
+   "expected": [
+    19
+   ]
+  },
+  {
+   "id": "p34",
+   "kind": "match",
+   "query": "la vite va dentro storta e l'avvitatore dà errore angolo",
+   "line": "L01",
+   "model": "Motore 4500",
+   "variant": "M-4501",
+   "expected": [
+    20
+   ]
+  },
+  {
+   "id": "n01",
+   "kind": "no_match",
+   "query": "il caffè della macchinetta è freddo",
+   "line": "L01"
+  },
+  {
+   "id": "n02",
+   "kind": "no_match",
+   "query": "il muletto ha una ruota bucata",
+   "line": "L03"
+  },
+  {
+   "id": "n03",
+   "kind": "no_match",
+   "query": "la luce del bagno è fulminata",
+   "line": "L02"
+  },
+  {
+   "id": "n04",
+   "kind": "no_match",
+   "query": "il condizionatore dell'ufficio fa rumore",
+   "line": "L01"
+  },
+  {
+   "id": "n05",
+   "kind": "no_match",
+   "query": "a che ora arriva il capoturno?",
+   "line": "L03"
+  },
+  {
+   "id": "n06",
+   "kind": "no_match",
+   "query": "il badge non apre il tornello",
+   "line": "L02"
+  },
+  {
+   "id": "n07",
+   "kind": "no_match",
+   "query": "la confezionatrice salda male il film",
+   "line": "L01"
+  },
+  {
+   "id": "n08",
+   "kind": "no_match",
+   "query": "il tornio vibra durante la sgrossatura",
+   "line": "L03"
+  },
+  {
+   "id": "g01",
+   "kind": "negation",
+   "query": "il robot posiziona il pezzo correttamente",
+   "line": "L01",
+   "forbidden": [
+    1
+   ]
+  },
+  {
+   "id": "g02",
+   "kind": "negation",
+   "query": "la macchina si avvia regolarmente",
+   "line": "L01",
+   "forbidden": [
+    5
+   ],
+   "known_limit": "The negation guard does not see \"si avvia regolarmente\" as the opposite of \"non si avvia\": problem 5 is shown as an uncertain hypothesis (score 0.62, measured 03/12/2026)."
+  },
+  {
+   "id": "g03",
+   "kind": "negation",
+   "query": "il pannello operatore risponde al tocco",
+   "line": "L01",
+   "forbidden": [
+    16
+   ]
+  },
+  {
+   "id": "g04",
+   "kind": "negation",
+   "query": "la pressa raggiunge la forza di piantaggio della boccola",
+   "line": "L02",
+   "forbidden": [
+    9
+   ]
+  }
+ ]
+}

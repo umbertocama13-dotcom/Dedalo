@@ -2,6 +2,7 @@
 
 settings -> test_engine -> db_connection -> client (+ auth headers)
 settings -> test_engine -> app
+settings -> test_engine -> restore_test_database -> empty_engine (tests that build the schema themselves)
 
 ``settings`` is parametrized on the two database backends, so every test that
 touches the database runs once on MySQL and once on SQLite (test ids end with
@@ -13,23 +14,23 @@ The app uses a fake embedder: the real model is loaded only by the tests marked 
 from collections.abc import Iterator
 from pathlib import Path
 
-import pymysql
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pymysql.constants import CLIENT
 from sqlalchemy import Connection, Engine
 
 from app.config import Settings, get_settings
 from app.db import create_db_engine, get_connection
 from app.db_init import run_sqlite_scripts
+from app.db_migrations import upgrade_database
 from app.main import create_app
 from app.services.security import create_access_token
 from tests.fake_embedder import FakeEmbedder
 from tests.memory_guard import MEMORY_WARNING, available_memory_mb, low_memory_message
+from tests.mysql_setup import drop_mysql_test_tables, run_mysql_test_scripts
 
 DATABASE_DIR = Path(__file__).resolve().parents[2] / "database"
-SEED_SCRIPTS = ("seed_catalog.sql", "seed.sql")
+SEED_SCRIPTS = ("seed.sql",)
 
 EXPERT_ID = 1
 OPERATOR_ID = 2
@@ -54,38 +55,22 @@ def pytest_collection_finish(session: pytest.Session) -> None:
 
 
 def _rebuild_mysql_test_database(settings: Settings) -> None:
-    """Recreates the MySQL test database from schema.sql and the seed files.
+    """Empties the MySQL test database, builds it with the migrations and loads the seed files.
 
     Args:
         settings: Settings with credentials and the test database name.
 
     Raises:
-        RuntimeError: If the test database name equals the application one.
+        RuntimeError: If the test database name equals the application one (checked
+            by the helpers in tests/mysql_setup.py before anything is dropped).
     """
-    # schema.sql drops every table: never run it against the development database.
-    if settings.db_test_name == settings.db_name:
-        raise RuntimeError("DB_TEST_NAME must differ from DB_NAME: tests would wipe the application data")
-
-    # PyMySQL runs one statement per execute() unless MULTI_STATEMENTS is enabled;
-    # it is enabled only on this setup connection, never on the application engine.
-    connection = pymysql.connect(
-        host=settings.db_host,
-        port=settings.db_port,
-        user=settings.db_user,
-        password=settings.db_password,
-        database=settings.db_test_name,
-        charset="utf8mb4",
-        client_flag=CLIENT.MULTI_STATEMENTS,
-    )
+    drop_mysql_test_tables(settings)
+    engine = create_db_engine(settings, settings.db_test_name)
     try:
-        with connection.cursor() as cursor:
-            for sql_file in ("schema.sql", *SEED_SCRIPTS):
-                cursor.execute((DATABASE_DIR / sql_file).read_text(encoding="utf-8"))
-                while cursor.nextset():
-                    pass
-        connection.commit()
+        upgrade_database(engine)
     finally:
-        connection.close()
+        engine.dispose()
+    run_mysql_test_scripts(settings, [DATABASE_DIR / name for name in SEED_SCRIPTS])
 
 
 @pytest.fixture(scope="session", params=["mysql", "sqlite"])
@@ -103,7 +88,8 @@ def settings(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFa
             "probability_unknown_score": 0.60,
             "max_candidates": 5,
             "max_llm_questions": 3,
-            "sample_diagnostics_csv": str(DATABASE_DIR / "sample_diagnostics.csv"),
+            "sample_registry_csv": str(DATABASE_DIR / "sample_registry.csv"),
+            "sample_problems_csv": str(DATABASE_DIR / "sample_problems.csv"),
         }
     )
     if request.param == "sqlite":
@@ -118,9 +104,35 @@ def test_engine(settings: Settings) -> Iterator[Engine]:
     """Builds the test database once per backend and yields an engine on it."""
     if settings.db_backend == "sqlite":
         engine = create_db_engine(settings)
-        run_sqlite_scripts(engine, [DATABASE_DIR / "sqlite" / "schema.sql", *(DATABASE_DIR / name for name in SEED_SCRIPTS)])
+        upgrade_database(engine)
+        run_sqlite_scripts(engine, [DATABASE_DIR / name for name in SEED_SCRIPTS])
     else:
         _rebuild_mysql_test_database(settings)
+        engine = create_db_engine(settings, settings.db_test_name)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(scope="module")
+def restore_test_database(settings: Settings, test_engine: Engine) -> Iterator[None]:
+    """Rebuilds the MySQL test database after a module whose tests emptied it (see empty_engine)."""
+    yield
+    if settings.db_backend == "mysql":
+        _rebuild_mysql_test_database(settings)
+
+
+@pytest.fixture
+def empty_engine(settings: Settings, tmp_path: Path, restore_test_database: None) -> Iterator[Engine]:
+    """Yields an engine on a database without tables, for tests that build the schema themselves.
+
+    SQLite: a new file in the test's temporary folder. MySQL: the test database itself, emptied
+    before each test; when the module ends it is rebuilt with the schema and the seed data the
+    rest of the suite expects.
+    """
+    if settings.db_backend == "sqlite":
+        engine = create_db_engine(settings.model_copy(update={"sqlite_path": str(tmp_path / "empty.db")}))
+    else:
+        drop_mysql_test_tables(settings)
         engine = create_db_engine(settings, settings.db_test_name)
     yield engine
     engine.dispose()

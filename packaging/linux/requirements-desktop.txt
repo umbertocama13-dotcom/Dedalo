@@ -1,0 +1,6 @@
+# Dependencies of the Dedalo desktop app on Linux (and of its build tools).
+# The same list as the Windows build, plus "cryptography" for the signature of the updates.
+# pywebview comes along with the Windows list but is not used on Linux (the app opens the
+# browser) and is excluded from the package by dedalo.spec.
+-r ../windows/requirements-desktop.txt
+cryptography==50.0.1

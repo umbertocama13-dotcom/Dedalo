@@ -1,21 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 
-import ContextSelector from "../components/ContextSelector.jsx";
-import CsvImportPanel from "../components/CsvImportPanel.jsx";
-import DiagnosticForm from "../components/DiagnosticForm.jsx";
-import DiagnosticsTable from "../components/DiagnosticsTable.jsx";
+import CsvFilePanel from "../components/CsvFilePanel.jsx";
+import ProblemForm from "../components/ProblemForm.jsx";
+import ProblemHistoryPanel from "../components/ProblemHistoryPanel.jsx";
+import ProblemsTable from "../components/ProblemsTable.jsx";
 import TopBar from "../components/TopBar.jsx";
+import ValidationDialog from "../components/ValidationDialog.jsx";
 import { useAuthGuard } from "../hooks/useAuthGuard.js";
 import {
-  createDiagnostic,
-  deleteDiagnostic,
-  downloadImportTemplate,
-  exportDiagnosticsCsv,
-  getFamilies,
-  getPhases,
-  importDiagnosticsCsv,
-  listDiagnostics,
-  updateDiagnostic,
+  createProblem,
+  deleteProblem,
+  downloadProblemsTemplate,
+  exportProblemsCsv,
+  getProblemHistory,
+  getRegistry,
+  importProblemsCsv,
+  listProblems,
+  updateProblem,
+  validateProblem,
 } from "../services/api.js";
 import { saveBlob } from "../utils/saveFile.js";
 
@@ -23,44 +25,35 @@ import { saveBlob } from "../utils/saveFile.js";
 const SEARCH_DELAY_MS = 300;
 
 /**
- * Expert screen: browse, create, edit and delete diagnostics, import and export CSV.
- * Hiding it from operators is only a convenience: the backend checks the role on every request.
+ * Expert screen of the knowledge base: browse, create, edit, validate and delete problems, and
+ * load them from CSV. Hiding it from operators is only a convenience: the backend checks the
+ * role on every request.
  *
  * @param {{ user: { username: string, role: string }, onLogout: () => void }} props
  */
 export default function KnowledgeBasePage({ user, onLogout }) {
-  const [families, setFamilies] = useState([]);
-  const [phasesByFamily, setPhasesByFamily] = useState({});
-  const [filters, setFilters] = useState({ familyId: null, cyclePhaseId: null, search: "" });
-  const [diagnostics, setDiagnostics] = useState([]);
-  // null = form closed, {} = new diagnostic, a diagnostic = editing it.
+  const [registry, setRegistry] = useState(null);
+  const [filters, setFilters] = useState({ search: "", validationStatus: "" });
+  const [problems, setProblems] = useState([]);
+  // null = form closed, {} = new problem, a problem = editing it.
   const [editing, setEditing] = useState(null);
+  // Values of the form waiting for the "validate now / leave in review" choice.
+  const [pendingValues, setPendingValues] = useState(null);
+  // null = closed; otherwise { problemId, entries }.
+  const [history, setHistory] = useState(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState(null);
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const guarded = useAuthGuard(onLogout);
 
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
 
-  const guarded = useAuthGuard(onLogout);
-
   useEffect(() => {
     let ignore = false;
-    async function loadCatalog() {
-      try {
-        const loadedFamilies = await getFamilies();
-        const phaseLists = await Promise.all(loadedFamilies.map((family) => getPhases(family.id)));
-        if (!ignore) {
-          setFamilies(loadedFamilies);
-          setPhasesByFamily(Object.fromEntries(loadedFamilies.map((family, index) => [family.id, phaseLists[index]])));
-        }
-      } catch (err) {
-        if (!ignore) {
-          setError(err.message);
-        }
-      }
-    }
-    guarded(loadCatalog)().catch(() => {});
+    guarded(getRegistry)()
+      .then((loaded) => !ignore && setRegistry(loaded))
+      .catch((err) => !ignore && setError(err.message));
     return () => {
       ignore = true;
     };
@@ -69,18 +62,14 @@ export default function KnowledgeBasePage({ user, onLogout }) {
   useEffect(() => {
     let ignore = false;
     const timer = setTimeout(() => {
-      guarded(listDiagnostics)(filters)
+      guarded(listProblems)(filters)
         .then((rows) => {
           if (!ignore) {
-            setDiagnostics(rows);
+            setProblems(rows);
             setError(null);
           }
         })
-        .catch((err) => {
-          if (!ignore) {
-            setError(err.message);
-          }
-        });
+        .catch((err) => !ignore && setError(err.message));
     }, SEARCH_DELAY_MS);
     return () => {
       ignore = true;
@@ -88,19 +77,22 @@ export default function KnowledgeBasePage({ user, onLogout }) {
     };
   }, [filters, reloadKey, guarded]);
 
-  function openForm(diagnostic) {
+  function openForm(problem) {
     setFormError(null);
-    setEditing(diagnostic);
+    setEditing(problem);
   }
 
-  async function handleSave(values) {
+  // Saving always goes through the dialog: the expert decides whether the chat proposes it now.
+  async function saveWithStatus(validationStatus) {
+    const values = { ...pendingValues, validation_status: validationStatus };
+    setPendingValues(null);
     setSaving(true);
     setFormError(null);
     try {
       if (editing.id) {
-        await guarded(updateDiagnostic)(editing.id, values);
+        await guarded(updateProblem)(editing.id, values);
       } else {
-        await guarded(createDiagnostic)(values);
+        await guarded(createProblem)(values);
       }
       setEditing(null);
       reload();
@@ -111,19 +103,27 @@ export default function KnowledgeBasePage({ user, onLogout }) {
     }
   }
 
-  async function handleDelete(diagnostic) {
-    // window.confirm is enough for a PoC: a custom dialog would add a component without new behaviour.
-    const confirmed = window.confirm(
-      `Eliminare la diagnosi ${diagnostic.id} «${diagnostic.symptom_description}»? L'operazione non si può annullare.`,
-    );
-    if (!confirmed) {
-      return;
-    }
+  async function act(call) {
     try {
-      await guarded(deleteDiagnostic)(diagnostic.id);
+      await call();
       reload();
     } catch (err) {
       setError(err.message);
+    }
+  }
+
+  async function handleHistory(problem) {
+    try {
+      setHistory({ problemId: problem.id, entries: await guarded(getProblemHistory)(problem.id) });
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function handleDelete(problem) {
+    // window.confirm is enough here: a custom dialog would add a component without new behaviour.
+    if (window.confirm(`Eliminare il problema ${problem.id} «${problem.description}» con tutte le sue cause? Lo storico resta.`)) {
+      act(() => guarded(deleteProblem)(problem.id));
     }
   }
 
@@ -133,7 +133,7 @@ export default function KnowledgeBasePage({ user, onLogout }) {
   }
 
   async function importFile(file) {
-    const report = await guarded(importDiagnosticsCsv)(file, { dryRun: false });
+    const report = await guarded(importProblemsCsv)(file, { dryRun: false });
     reload();
     return report;
   }
@@ -145,45 +145,45 @@ export default function KnowledgeBasePage({ user, onLogout }) {
       <main className="kb-content">
         <section className="card">
           <div className="section-header">
-            <h2>Diagnosi</h2>
-            <button type="button" onClick={() => openForm({})}>
-              Nuova diagnosi
+            <h2>Problemi</h2>
+            <button type="button" disabled={registry === null} onClick={() => openForm({})}>
+              Nuovo problema
             </button>
           </div>
 
-          {editing && (
-            <DiagnosticForm
+          {pendingValues && <ValidationDialog onChoose={saveWithStatus} onCancel={() => setPendingValues(null)} />}
+          {history && <ProblemHistoryPanel problemId={history.problemId} entries={history.entries} onClose={() => setHistory(null)} />}
+          {editing && registry && (
+            <ProblemForm
               key={editing.id ?? "new"}
               initial={editing}
-              families={families}
-              phasesByFamily={phasesByFamily}
+              registry={registry}
               saving={saving}
               error={formError}
-              onSubmit={handleSave}
+              onSubmit={setPendingValues}
               onCancel={() => setEditing(null)}
             />
           )}
 
           <div className="filters">
-            <ContextSelector
-              families={families}
-              phases={filters.familyId === null ? [] : (phasesByFamily[filters.familyId] ?? [])}
-              familyId={filters.familyId}
-              phaseId={filters.cyclePhaseId}
-              onFamilyChange={(id) => setFilters((current) => ({ ...current, familyId: id, cyclePhaseId: null }))}
-              onPhaseChange={(id) => setFilters((current) => ({ ...current, cyclePhaseId: id }))}
-              familyLabel="Filtra per famiglia"
-              phaseLabel="Filtra per fase"
-              familyPlaceholder="Tutte"
-              phasePlaceholder="Tutte"
-            />
+            <label>
+              Stato
+              <select
+                value={filters.validationStatus}
+                onChange={(event) => setFilters((current) => ({ ...current, validationStatus: event.target.value }))}
+              >
+                <option value="">Tutti</option>
+                <option value="draft">Da validare</option>
+                <option value="validated">Convalidati</option>
+              </select>
+            </label>
             <label>
               Cerca
               <input
                 type="search"
                 maxLength={100}
                 value={filters.search}
-                placeholder="Sintomo, componente, causa..."
+                placeholder="Problema, causa, soluzione..."
                 onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))}
               />
             </label>
@@ -194,17 +194,39 @@ export default function KnowledgeBasePage({ user, onLogout }) {
               {error}
             </p>
           )}
-          <DiagnosticsTable diagnostics={diagnostics} onEdit={openForm} onDelete={handleDelete} />
+          {registry && (
+            <ProblemsTable
+              problems={problems}
+              registry={registry}
+              onEdit={openForm}
+              onDelete={handleDelete}
+              onValidate={(problem) => act(() => guarded(validateProblem)(problem.id))}
+              onHistory={handleHistory}
+            />
+          )}
         </section>
 
-        <CsvImportPanel
-          families={families}
-          phasesByFamily={phasesByFamily}
-          onDownloadTemplate={() => download(downloadImportTemplate)}
-          onExport={() => download(exportDiagnosticsCsv)}
-          onCheck={(file) => guarded(importDiagnosticsCsv)(file, { dryRun: true })}
+        <CsvFilePanel
+          title="Import ed export CSV dei problemi"
+          downloads={[
+            { label: "Scarica modello", onClick: () => download(downloadProblemsTemplate) },
+            { label: "Esporta problemi attuali", onClick: () => download(exportProblemsCsv) },
+          ]}
+          onCheck={(file) => guarded(importProblemsCsv)(file, { dryRun: true })}
           onImport={importFile}
-        />
+          warningsTitle="Descrizioni molto simili a un altro problema: se è lo stesso, aggiungi lì le cause. Non bloccano l'import."
+        >
+          <ul className="hint">
+            <li>Una riga per problema. Ogni colonna «Soluzione» appartiene alla «Causa» più vicina alla sua sinistra.</li>
+            <li>
+              Colonne dei flag (1 = sì, 0 o vuoto = no): <code>L01</code> linea, <code>L01 – ST01 – R10</code> componente,{" "}
+              <code>Motore 4500</code> modello (tutte le varianti), <code>Motore 4500 – M-4500</code> variante. Nessuna linea a 1 =
+              tutte le linee; un componente a 1 vuole a 1 anche la sua linea.
+            </li>
+            <li>«id problema» vuoto = nuovo problema; un id esistente lo sostituisce per intero. I problemi importati entrano in revisione.</li>
+            <li>Le intestazioni devono corrispondere all'anagrafica: scarica il modello, che le contiene già tutte.</li>
+          </ul>
+        </CsvFilePanel>
       </main>
     </div>
   );

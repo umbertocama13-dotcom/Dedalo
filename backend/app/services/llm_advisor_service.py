@@ -1,6 +1,6 @@
-"""Optional LLM step of the conversation: ask the operator a question or narrow the hypotheses.
+"""Optional LLM step of the conversation: ask the operator a question or narrow the problems.
 
-The model only sees hypotheses already retrieved from the database and may answer
+The model only sees problems already retrieved from the database and may answer
 with one of three actions. parse_decision rejects anything else, so an invented id,
 a question when none is allowed or a malformed answer never reaches the operator.
 """
@@ -10,21 +10,22 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from app.schemas.diagnosis import ChatMessage
+from app.schemas.chat import ChatMessage
 from app.services.ai.base import AIProvider, AIProviderError
 from app.services.matching.base import MatchResult
 
 MAX_QUESTION_LENGTH = 300
 
 SYSTEM_PROMPT = """You help a maintenance operator of an industrial production line to find the cause of a fault.
-You receive the conversation with the operator and a list of candidate diagnoses taken from the company knowledge base.
+You receive the conversation with the operator and a list of candidate problems taken from the company knowledge base,
+each with its possible causes and solutions.
 Your only job is to choose among these candidates. Answer with exactly one JSON object, in one of these forms:
 
 {"action": "ask", "question": "..."}
   Ask ONE short question in Italian about something the operator can observe on the machine,
   chosen so that the answer separates the candidates. Allowed only if questions_left is greater than 0.
 
-{"action": "narrow", "diagnostic_ids": [..]}
+{"action": "narrow", "problem_ids": [..]}
   The conversation already shows which candidates fit: list their ids, most likely first.
 
 {"action": "no_match"}
@@ -48,7 +49,7 @@ class Decision:
 
     action: Literal["ask", "narrow", "no_match"]
     question: str | None = None
-    diagnostic_ids: tuple[int, ...] = ()
+    problem_ids: tuple[int, ...] = ()
 
 
 def decide(
@@ -62,10 +63,10 @@ def decide(
 
     Args:
         ai_provider: Enabled AI backend.
-        results: Hypotheses retrieved by the matcher, best first.
+        results: Problems retrieved by the matcher, best first.
         conversation: Whole conversation so far.
         questions_left: How many more questions the model may ask.
-        context_label: Human-readable family and phase, e.g. "Cella di saldatura, fase non indicata".
+        context_label: Human-readable context, e.g. "linea L01 Assemblaggio, componente R20 Robot".
 
     Returns:
         The validated decision.
@@ -74,7 +75,7 @@ def decide(
         AIProviderError: If the backend fails or the answer is not a valid decision.
     """
     raw = ai_provider.complete_json(build_messages(results, conversation, questions_left, context_label))
-    return parse_decision(raw, {result.candidate.diagnostic_id for result in results}, questions_left)
+    return parse_decision(raw, {result.candidate.id for result in results}, questions_left)
 
 
 def build_messages(
@@ -86,10 +87,10 @@ def build_messages(
     operator text can never be mistaken for instructions of the system prompt.
 
     Args:
-        results: Hypotheses retrieved by the matcher.
+        results: Problems retrieved by the matcher.
         conversation: Whole conversation so far.
         questions_left: How many more questions the model may ask.
-        context_label: Human-readable family and phase.
+        context_label: Human-readable context of the operator.
 
     Returns:
         A system message and a user message.
@@ -98,14 +99,7 @@ def build_messages(
         "context": context_label,
         "questions_left": questions_left,
         "candidates": [
-            {
-                "id": result.candidate.diagnostic_id,
-                "symptom": result.candidate.symptom_description,
-                "component": result.candidate.affected_component,
-                "phase": result.candidate.phase_name or "tutte le fasi",
-                "cause": result.candidate.probable_cause,
-                "solution": result.candidate.recommended_solution,
-            }
+            {"id": result.candidate.id, "problem": result.candidate.text, "causes": result.candidate.details}
             for result in results
         ],
         "conversation": [{"role": message.role, "content": message.content} for message in conversation],
@@ -144,14 +138,14 @@ def parse_decision(raw: dict[str, Any], candidate_ids: set[int], questions_left:
         return Decision(action="ask", question=question.strip())
 
     if action == "narrow":
-        ids = raw.get("diagnostic_ids")
+        ids = raw.get("problem_ids")
         # bool is a subclass of int in Python: true/false must not pass as ids 1/0.
         if not isinstance(ids, list) or not ids or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
-            raise InvalidDecisionError("model returned malformed diagnostic ids")
+            raise InvalidDecisionError("model returned malformed problem ids")
         unknown = set(ids) - candidate_ids
         if unknown:
             raise InvalidDecisionError(f"model returned ids that are not candidates: {sorted(unknown)}")
-        return Decision(action="narrow", diagnostic_ids=tuple(dict.fromkeys(ids)))
+        return Decision(action="narrow", problem_ids=tuple(dict.fromkeys(ids)))
 
     if action == "no_match":
         return Decision(action="no_match")

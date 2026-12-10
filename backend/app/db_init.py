@@ -1,7 +1,7 @@
-"""Runs SQL script files on a SQLite database (desktop app and test suite).
+"""Runs SQL data files (seeds) on a SQLite database (desktop app and test suite).
 
-MySQL databases are created with the mysql client (see README): only SQLite needs
-this, because the desktop app must build its database by itself on first start.
+The tables are created by the migrations (app/db_migrations.py); this only loads data
+afterwards. On MySQL the seed files are loaded with the mysql client (see README).
 """
 
 from collections.abc import Sequence

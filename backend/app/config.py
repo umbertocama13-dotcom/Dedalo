@@ -58,8 +58,20 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = ""
 
-    # CSV loaded by the first-start setup when the expert asks for sample data; empty = not available.
-    sample_diagnostics_csv: str = ""
+    # Sample registry and problems loaded by the first-start setup when the expert asks for
+    # sample data (desktop app); empty = not available (server install).
+    sample_registry_csv: str = ""
+    sample_problems_csv: str = ""
+
+    # Cosine similarity from which the CSV preview flags two problem descriptions as near duplicates.
+    # A first value, to be calibrated on the customer's real texts.
+    import_duplicate_threshold: float = Field(default=0.92, ge=0.0, le=1.0)
+
+    # Failed logins of the same username from which a warning is shown (it never blocks).
+    login_warn_threshold: int = Field(default=5, ge=1)
+
+    # Privacy option of the consultation log: false = sessions are stored without the user.
+    log_user_id: bool = True
 
     cors_origins: str = "http://localhost:5173"
     log_level: str = "INFO"

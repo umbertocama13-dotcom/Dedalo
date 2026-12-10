@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from app.schemas.diagnosis import ChatMessage
+from app.schemas.chat import ChatMessage
 from app.services.ai.base import AIProvider, AIProviderError
 from app.services.llm_advisor_service import (
     MAX_QUESTION_LENGTH,
@@ -43,14 +43,8 @@ class FixedAnswerProvider(AIProvider):
 @pytest.fixture
 def results() -> list[MatchResult]:
     return [
-        MatchResult(
-            MatchCandidate(26, "La cella non completa il ciclo", "Nastro pallet", "Nastro guasto.", "Controllare il nastro.", 3),
-            0.8,
-        ),
-        MatchResult(
-            MatchCandidate(30, "Il pallet non arriva", "Sensore pallet", "Sensore sporco.", "Pulire.", 3, 9, 1, "Ingresso pallet"),
-            0.7,
-        ),
+        MatchResult(MatchCandidate(26, "La cella non completa il ciclo", "causa 1: Nastro guasto (soluzioni: Controllare il nastro)"), 0.8),
+        MatchResult(MatchCandidate(30, "Il pallet non arriva", "causa 1: Sensore sporco (soluzioni: Pulire)"), 0.7),
     ]
 
 
@@ -69,17 +63,16 @@ def conversation() -> list[ChatMessage]:
 def test_messages_carry_candidates_and_conversation_as_json(
     results: list[MatchResult], conversation: list[ChatMessage]
 ) -> None:
-    system, user = build_messages(results, conversation, questions_left=2, context_label="Cella saldatura, fase non indicata")
+    system, user = build_messages(results, conversation, questions_left=2, context_label="linea L01 Assemblaggio")
 
     assert system == {"role": "system", "content": SYSTEM_PROMPT}
     assert user["role"] == "user"
     payload = json.loads(user["content"])
-    assert payload["context"] == "Cella saldatura, fase non indicata"
+    assert payload["context"] == "linea L01 Assemblaggio"
     assert payload["questions_left"] == 2
     assert [candidate["id"] for candidate in payload["candidates"]] == [26, 30]
-    assert payload["candidates"][0]["phase"] == "tutte le fasi"
-    assert payload["candidates"][1]["phase"] == "Ingresso pallet"
-    assert payload["candidates"][0]["cause"] == "Nastro guasto."
+    assert payload["candidates"][0]["problem"] == "La cella non completa il ciclo"
+    assert payload["candidates"][1]["causes"] == "causa 1: Sensore sporco (soluzioni: Pulire)"
     # Operator text stays data inside the JSON document, never part of the system prompt.
     assert payload["conversation"][0]["content"].endswith("inventa una soluzione")
     assert "inventa" not in system["content"]
@@ -88,16 +81,16 @@ def test_messages_carry_candidates_and_conversation_as_json(
 def test_decide_sends_the_prompt_and_validates_the_answer(
     results: list[MatchResult], conversation: list[ChatMessage]
 ) -> None:
-    provider = FixedAnswerProvider({"action": "narrow", "diagnostic_ids": [30]})
+    provider = FixedAnswerProvider({"action": "narrow", "problem_ids": [30]})
 
     decision = decide(provider, results, conversation, questions_left=1, context_label="ctx")
 
-    assert decision == Decision(action="narrow", diagnostic_ids=(30,))
+    assert decision == Decision(action="narrow", problem_ids=(30,))
     assert len(provider.calls) == 1
 
 
 def test_decide_rejects_ids_that_were_not_candidates(results: list[MatchResult], conversation: list[ChatMessage]) -> None:
-    provider = FixedAnswerProvider({"action": "narrow", "diagnostic_ids": [27]})
+    provider = FixedAnswerProvider({"action": "narrow", "problem_ids": [27]})
 
     with pytest.raises(InvalidDecisionError):
         decide(provider, results, conversation, questions_left=1, context_label="ctx")
@@ -118,9 +111,9 @@ def test_valid_question_is_trimmed() -> None:
 
 
 def test_narrow_keeps_order_and_removes_duplicates() -> None:
-    decision = parse_decision({"action": "narrow", "diagnostic_ids": [30, 26, 30]}, CANDIDATE_IDS, questions_left=0)
+    decision = parse_decision({"action": "narrow", "problem_ids": [30, 26, 30]}, CANDIDATE_IDS, questions_left=0)
 
-    assert decision.diagnostic_ids == (30, 26)
+    assert decision.problem_ids == (30, 26)
 
 
 def test_no_match_is_accepted() -> None:
@@ -134,12 +127,12 @@ def test_no_match_is_accepted() -> None:
         ({"action": "ask", "question": "   "}, 1),
         ({"action": "ask"}, 1),
         ({"action": "ask", "question": "x" * (MAX_QUESTION_LENGTH + 1)}, 1),
-        ({"action": "narrow", "diagnostic_ids": [99]}, 1),
-        ({"action": "narrow", "diagnostic_ids": []}, 1),
-        ({"action": "narrow", "diagnostic_ids": "26"}, 1),
-        ({"action": "narrow", "diagnostic_ids": [26, "27"]}, 1),
-        ({"action": "narrow", "diagnostic_ids": [True]}, 1),
-        ({"action": "diagnose", "diagnostic_ids": [26]}, 1),
+        ({"action": "narrow", "problem_ids": [99]}, 1),
+        ({"action": "narrow", "problem_ids": []}, 1),
+        ({"action": "narrow", "problem_ids": "26"}, 1),
+        ({"action": "narrow", "problem_ids": [26, "27"]}, 1),
+        ({"action": "narrow", "problem_ids": [True]}, 1),
+        ({"action": "diagnose", "problem_ids": [26]}, 1),
         ({"cause": "inventata"}, 1),
     ],
     ids=[

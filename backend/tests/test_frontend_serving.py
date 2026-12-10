@@ -52,8 +52,8 @@ def test_files_outside_the_build_folder_are_never_served(frontend_client: TestCl
 
 
 def test_api_routes_still_win(frontend_client: TestClient) -> None:
-    assert frontend_client.get("/setup/status").json() == {"needs_setup": False}
-    assert frontend_client.get("/diagnostics").status_code == 401
+    assert frontend_client.get("/setup/status").json()["needs_setup"] is False
+    assert frontend_client.get("/problems").status_code == 401
 
 
 def test_without_static_dir_no_frontend_is_served(app_without_frontend: TestClient) -> None:

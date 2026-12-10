@@ -1,6 +1,6 @@
 """Where the desktop app finds its read-only resources and keeps the user's data.
 
-Resources (frontend build, SQL scripts, sample CSV, ONNX model) use the same relative
+Resources (frontend build, migrations, sample CSV files, ONNX model) use the same relative
 layout in the repository and in the PyInstaller bundle, so one set of paths serves both.
 """
 
@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 MODEL_FOLDER = "sentence-bert-base-italian-xxl-uncased"
+# Where the dedalo-modello package puts the model.
+SYSTEM_MODEL_DIR = Path("/usr/share/dedalo-modello")
 
 
 @dataclass(frozen=True)
@@ -36,24 +38,40 @@ class DesktopPaths:
         return self.data / "dedalo.lock"
 
     @property
-    def sqlite_schema(self) -> Path:
-        return self.resources / "database" / "sqlite" / "schema.sql"
+    def migrations_dir(self) -> Path:
+        # The schema lives only in the Alembic migrations (env.py + versions/), bundled as files
+        # because Alembic loads them from disk by path, not through the import system.
+        return self.resources / "backend" / "migrations"
 
     @property
-    def catalog_seed(self) -> Path:
-        return self.resources / "database" / "seed_catalog.sql"
+    def sample_registry_csv(self) -> Path:
+        return self.resources / "database" / "sample_registry.csv"
 
     @property
-    def sample_csv(self) -> Path:
-        return self.resources / "database" / "sample_diagnostics.csv"
+    def sample_problems_csv(self) -> Path:
+        return self.resources / "database" / "sample_problems.csv"
 
     @property
     def frontend_dist(self) -> Path:
         return self.resources / "frontend" / "dist"
 
     @property
+    def update_public_key(self) -> Path:
+        # Public half of the key that signs the updates; absent in development, and then
+        # the update from file is not offered.
+        return self.resources / "update_public_key.txt"
+
+    @property
+    def url_file(self) -> Path:
+        return self.data / "dedalo.url"
+
+    @property
     def model_dir(self) -> Path:
-        return self.resources / "backend" / "models" / MODEL_FOLDER
+        bundled = self.resources / "backend" / "models" / MODEL_FOLDER
+        # On Linux the model is a package of its own (dedalo-modello): it weighs ~420 MB and
+        # almost never changes, so an update of the program does not have to carry it.
+        system = SYSTEM_MODEL_DIR / MODEL_FOLDER
+        return system if system.exists() and not bundled.exists() else bundled
 
 
 def resource_dir() -> Path:

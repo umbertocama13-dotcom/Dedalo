@@ -16,10 +16,10 @@ def get_user_by_username(connection: Connection, username: str) -> dict[str, Any
         The user row as a dict, or None if no user has that username.
     """
     row = connection.execute(
-        text("SELECT id, username, password_hash, role, created_at FROM users WHERE username = :username"),
+        text("SELECT id, username, password_hash, role, is_active, created_at FROM users WHERE username = :username"),
         {"username": username},
     ).mappings().first()
-    return dict(row) if row else None
+    return _normalize(row) if row else None
 
 
 def get_user_by_id(connection: Connection, user_id: int) -> dict[str, Any] | None:
@@ -33,10 +33,17 @@ def get_user_by_id(connection: Connection, user_id: int) -> dict[str, Any] | Non
         The user row as a dict, or None if the user does not exist.
     """
     row = connection.execute(
-        text("SELECT id, username, role, created_at FROM users WHERE id = :user_id"),
+        text("SELECT id, username, role, is_active, created_at FROM users WHERE id = :user_id"),
         {"user_id": user_id},
     ).mappings().first()
-    return dict(row) if row else None
+    return _normalize(row) if row else None
+
+
+def get_password_hash(connection: Connection, user_id: int) -> str | None:
+    """Returns the bcrypt hash of a user's password, for the password change check."""
+    return connection.execute(
+        text("SELECT password_hash FROM users WHERE id = :user_id"), {"user_id": user_id}
+    ).scalar_one_or_none()
 
 
 def count_users(connection: Connection) -> int:
@@ -60,8 +67,49 @@ def list_users(connection: Connection) -> list[dict[str, Any]]:
     Returns:
         User rows as dicts, ordered by username.
     """
-    rows = connection.execute(text("SELECT id, username, role, created_at FROM users ORDER BY username")).mappings().all()
-    return [dict(row) for row in rows]
+    rows = connection.execute(
+        text("SELECT id, username, role, is_active, created_at FROM users ORDER BY username")
+    ).mappings().all()
+    return [_normalize(row) for row in rows]
+
+
+def count_active_experts(connection: Connection) -> int:
+    """Counts the active experts: the last one cannot be deactivated."""
+    return int(
+        connection.execute(text("SELECT COUNT(*) FROM users WHERE role = 'expert' AND is_active = :yes"), {"yes": True}).scalar_one()
+    )
+
+
+def update_password_hash(connection: Connection, user_id: int, password_hash: str) -> bool:
+    """Replaces the password hash of a user.
+
+    Returns:
+        True if the user exists.
+    """
+    result = connection.execute(
+        text("UPDATE users SET password_hash = :password_hash WHERE id = :user_id"),
+        {"user_id": user_id, "password_hash": password_hash},
+    )
+    return result.rowcount > 0
+
+
+def set_active(connection: Connection, user_id: int, is_active: bool) -> bool:
+    """Activates or deactivates a user.
+
+    Returns:
+        True if the user exists.
+    """
+    result = connection.execute(
+        text("UPDATE users SET is_active = :is_active WHERE id = :user_id"), {"user_id": user_id, "is_active": is_active}
+    )
+    return result.rowcount > 0
+
+
+def _normalize(row: Any) -> dict[str, Any]:
+    """Turns a result row into a dict with is_active as a real boolean (MySQL returns 0/1)."""
+    values = dict(row)
+    values["is_active"] = bool(values["is_active"])
+    return values
 
 
 def insert_user(connection: Connection, username: str, password_hash: str, role: str) -> int:

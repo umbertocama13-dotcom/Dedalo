@@ -79,13 +79,15 @@ explorer $HOME\Dedalo\packaging\windows\output
 
 Checklist di prova:
 
-- [ ] schermata di primo avvio → crea l'esperto con *Carica le diagnosi di esempio*
-- [ ] famiglia *Cella di saldatura robotizzata*, fase *Non so*, testo `la cella si pianta e va in allarme a metà ciclo` → 3 ipotesi e domanda sul componente
-- [ ] Knowledge base → **Esporta dati attuali** e **Scarica modello**: i file finiscono in *Download*
-- [ ] Knowledge base → carica un CSV modificato → **Controlla file** → **Importa**
-- [ ] Utenti → crea un operatore → Esci → accedi come operatore (non vede Knowledge base e Utenti)
+- [ ] schermata di primo avvio → crea l'esperto, indica lo stabilimento, lascia spuntati i *dati di esempio*
+- [ ] chat: linea *L01*, testo `il robot appoggia il pezzo fuori posto` → "Il robot non posiziona il pezzo correttamente" con le sue tre cause
+- [ ] chiudi e riapri → la linea scelta è ancora impostata
+- [ ] Anagrafica → **Esporta anagrafica**; Knowledge base → **Scarica modello** ed **Esporta problemi attuali**: i file finiscono in *Download*
+- [ ] Knowledge base → carica un CSV dei problemi modificato → **Controlla file** → **Importa**
+- [ ] Utenti → crea un operatore → Esci → accedi come operatore (non vede Knowledge base, Anagrafica, Report e Utenti)
 - [ ] con Dedalo aperto, doppio clic di nuovo sull'icona → messaggio *"Dedalo è già aperto"*
 - [ ] chiudi e riapri → i dati ci sono ancora
+- [ ] installa la nuova versione sopra una precedente con dati → all'avvio i dati ci sono ancora, accanto a `dedalo.db` compare `dedalo.db.bak-<data>-<ora>` e il log riporta l'aggiornamento del database (verifica che le migrazioni siano state incluse nel pacchetto)
 - [ ] disattiva la rete della VM, riapri Dedalo → funziona lo stesso
 - [ ] *Impostazioni → App* → disinstalla Dedalo → la cartella dei dati resta (vedi sotto)
 
@@ -95,6 +97,7 @@ Checklist di prova:
 |---|---|
 | Programma | `C:\Program Files\Dedalo` (oppure la cartella utente, se installato senza privilegi di amministratore) |
 | Database (knowledge base, utenti) | `%LOCALAPPDATA%\Dedalo\dedalo.db` |
+| Copie automatiche prima di un aggiornamento dello schema | `%LOCALAPPDATA%\Dedalo\dedalo.db.bak-<data>-<ora>` |
 | Configurazione (es. OpenAI) | `%LOCALAPPDATA%\Dedalo\dedalo.env` |
 | Log | `%LOCALAPPDATA%\Dedalo\logs\dedalo.log` |
 

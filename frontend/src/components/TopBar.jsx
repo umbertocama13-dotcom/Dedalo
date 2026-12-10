@@ -14,11 +14,14 @@ export default function TopBar({ user, onLogout }) {
       <span className="brand">Dedalo</span>
       <nav className="nav">
         <NavLink to="/chat">Diagnosi</NavLink>
-        {user.role === "expert" && <NavLink to="/knowledge-base">Knowledge base</NavLink>}
+        {user.role === "expert" && <NavLink to="/knowledge-base">Knowledge</NavLink>}
+        {user.role === "expert" && <NavLink to="/registry">Linee e modelli</NavLink>}
+        {user.role === "expert" && <NavLink to="/reports">Report</NavLink>}
         {user.role === "expert" && <NavLink to="/users">Utenti</NavLink>}
       </nav>
       <span className="user">
-        {user.username} ({ROLE_LABELS[user.role] ?? user.role})
+        {user.username} ({ROLE_LABELS[user.role] ?? user.role}) · <NavLink to="/password">Password</NavLink> ·{" "}
+        <NavLink to="/about">Informazioni</NavLink>
       </span>
       <button type="button" className="secondary" onClick={onLogout}>
         Esci

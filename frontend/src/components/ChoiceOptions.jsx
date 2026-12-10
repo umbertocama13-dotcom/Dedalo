@@ -1,11 +1,11 @@
 /**
  * Follow-up of an answer: buttons for a choice question, or a model question to answer in the chat box.
  *
- * Choosing an option excludes the hypotheses of every other option; "Nessuna di queste"
+ * Choosing an option excludes the problems of every other option; "Nessuna di queste"
  * excludes all of them. The page sends the exclusions with the next request.
  *
  * @param {{
- *   followUp: { type: "choice" | "question", question: string, options: Array<{ label: string, diagnostic_ids: number[] }> },
+ *   followUp: { type: "choice" | "question", question: string, options: Array<{ label: string, problem_ids: number[] }> },
  *   disabled: boolean,
  *   onSelect: (label: string, excludedIds: number[]) => void,
  * }} props
@@ -20,7 +20,7 @@ export default function ChoiceOptions({ followUp, disabled, onSelect }) {
     );
   }
 
-  const allIds = followUp.options.flatMap((option) => option.diagnostic_ids);
+  const allIds = followUp.options.flatMap((option) => option.problem_ids);
   return (
     <div className="follow-up">
       <p className="assistant-question">{followUp.question}</p>
@@ -31,7 +31,7 @@ export default function ChoiceOptions({ followUp, disabled, onSelect }) {
             type="button"
             className="choice"
             disabled={disabled}
-            onClick={() => onSelect(option.label, allIds.filter((id) => !option.diagnostic_ids.includes(id)))}
+            onClick={() => onSelect(option.label, allIds.filter((id) => !option.problem_ids.includes(id)))}
           >
             {option.label}
           </button>

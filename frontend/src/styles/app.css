@@ -230,6 +230,8 @@ label.checkbox input {
 
 .chat-page {
   height: 100vh;
+  /* In a small window the page scrolls instead of squeezing the messages (see .messages). */
+  overflow-y: auto;
   max-width: 900px;
   margin: 0 auto;
   display: flex;
@@ -245,7 +247,8 @@ label.checkbox input {
 }
 
 .chat-page .context-selector {
-  padding: 1rem;
+  padding: 0.5rem 1rem;
+  gap: 0.75rem;
   border-bottom: 1px solid var(--border);
 }
 
@@ -257,6 +260,8 @@ label.checkbox input {
 
 .messages {
   flex: 1;
+  /* Always room for a few messages: the selectors and the outcome panel never take it all. */
+  min-height: 16rem;
   overflow-y: auto;
   padding: 1rem;
   display: flex;
@@ -571,4 +576,299 @@ button.choice.none {
   margin: 0;
   padding-left: 1.25rem;
   color: var(--error-text);
+}
+
+/* --- Plant registry (stations, machines, components) --- */
+
+.installation-fields {
+  border: 1px solid #d5dae3;
+  border-radius: 6px;
+  padding: 0.75rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.component-picker,
+.quick-create {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.quick-create {
+  border-left: 3px solid #d5dae3;
+  padding-left: 0.75rem;
+}
+
+.asset-tree ul {
+  list-style: none;
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+}
+
+.asset-tree li {
+  margin: 0.25rem 0;
+}
+
+.inactive-item > span,
+.inactive-item > strong {
+  color: #8a93a3;
+}
+
+.badge.inactive {
+  background: #eceff3;
+  color: #6b7280;
+}
+
+button.link-button {
+  background: none;
+  border: none;
+  color: #2557a7;
+  padding: 0 0.25rem;
+  text-decoration: underline;
+}
+
+/* --- Outcome of a conversation --- */
+
+.outcome-panel {
+  display: grid;
+  /* Hypothesis and note side by side, buttons below: half the height of a single column. */
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0 1rem 0.5rem;
+  border: 1px solid #d5dae3;
+  border-radius: 6px;
+  padding: 0.75rem;
+  background: #f8f9fb;
+}
+
+.outcome-panel > strong,
+.outcome-panel > .form-actions,
+.outcome-panel > p {
+  grid-column: 1 / -1;
+}
+
+/* --- Validation and history of diagnostics --- */
+
+.badge.draft {
+  background: #fff4d6;
+  color: #7a5200;
+  margin-left: 0.35rem;
+}
+
+.validation-dialog {
+  max-width: 32rem;
+  border: 1px solid #d5dae3;
+  border-radius: 8px;
+  padding: 1.25rem;
+}
+
+.validation-dialog::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.history-panel ol {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.25rem;
+}
+
+/* --- Failed login warning --- */
+
+.login-warning {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  background: #fff4d6;
+  border-bottom: 1px solid #e8c766;
+  color: #5c3d00;
+}
+
+/* --- Report --- */
+
+.usage-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.75rem;
+}
+
+.usage-card {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  border: 1px solid #d5dae3;
+  border-radius: 6px;
+  background: #f8f9fb;
+}
+
+.usage-value {
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.session-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.session-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.session-turns {
+  margin: 0.5rem 0;
+}
+
+/* --- 3.0: registry, problems with causes and solutions, flags --- */
+
+.asset-tree {
+  list-style: none;
+  padding-left: 0;
+}
+
+.tree-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.registry-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.registry-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+}
+
+.registry-list li.selected {
+  background: #eef3fb;
+}
+
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+/* Causes and solutions: in the chat answer and in the problem form. */
+.causes {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.causes.compact {
+  margin: 0;
+}
+
+.cause {
+  margin-bottom: 0.5rem;
+}
+
+.cause p {
+  margin: 0;
+}
+
+.solutions {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+  list-style: lower-alpha;
+}
+
+.cause-editor,
+.solution-editor {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.25rem;
+}
+
+.cause-row {
+  border-left: 3px solid var(--border);
+  padding-left: 0.75rem;
+}
+
+.section-header .grow {
+  flex: 1;
+}
+
+.flags {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+}
+
+.flag-tree,
+.flag-tree ul {
+  list-style: none;
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+}
+
+.flag-tree {
+  padding-left: 0;
+}
+
+.station-label {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.context-hint {
+  margin: 0 1rem;
+}
+
+/* --- Update in progress: full-page screen over the whole app --- */
+
+.update-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(31, 41, 55, 0.6);
+}
+
+.update-screen {
+  max-width: 32rem;
+  width: 100%;
+  text-align: center;
+}
+
+.spinner {
+  width: 3rem;
+  height: 3rem;
+  margin: 0 auto 1rem;
+  border: 0.35rem solid var(--border);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Users who asked the system for less motion still see that something is running, slowly. */
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 3s;
+  }
 }

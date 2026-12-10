@@ -13,9 +13,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import Settings, get_settings
 from app.db import create_db_engine
+from app.desktop_controls import DesktopControls
 from app.logging_config import configure_logging
-from app.repositories import diagnostics_repository
-from app.routes import auth, catalog, diagnosis, knowledge_base, setup, users
+from app.repositories import problems_repository
+from app.routes import auth, chat, problems, registry, setup, system, users
+from app.version import __version__
+from app.services.login_attempts import LoginAttemptTracker
 from app.services.ai.factory import get_ai_provider
 from app.services.embeddings.base import Embedder
 from app.services.embeddings.embedding_cache import EmbeddingCache
@@ -30,6 +33,7 @@ def create_app(
     database_name: str | None = None,
     embedder: Embedder | None = None,
     static_dir: Path | None = None,
+    desktop_controls: DesktopControls | None = None,
 ) -> FastAPI:
     """Builds and configures the FastAPI application.
 
@@ -43,6 +47,8 @@ def create_app(
             Tests pass a lightweight fake instead of loading the model.
         static_dir: Folder with the built React app (``npm run build``). When given, the
             backend also serves the frontend from the same address (desktop app).
+        desktop_controls: Quit and update-from-file actions of the desktop app; None on a
+            server install (the system routes then answer 404).
 
     Returns:
         The configured application.
@@ -64,7 +70,7 @@ def create_app(
         yield
         app.state.engine.dispose()
 
-    app = FastAPI(title="Dedalo", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="Dedalo", version=__version__, lifespan=lifespan)
     app.state.settings = settings
     # The engine connects lazily, so creating it here opens no connection yet.
     app.state.engine = create_db_engine(settings, database_name)
@@ -76,18 +82,21 @@ def create_app(
         use_fuzzy=settings.semantic_use_fuzzy,
     )
     app.state.ai_provider = ai_provider
+    app.state.login_attempts = LoginAttemptTracker(settings.login_warn_threshold)
+    app.state.desktop_controls = desktop_controls
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
         allow_methods=["*"],
         allow_headers=["*"],
-        # Lets the browser read the file name of the CSV downloads.
-        expose_headers=["Content-Disposition"],
+        # Lets the browser read the file name of the CSV downloads and the failed-login warning.
+        expose_headers=["Content-Disposition", "X-Failed-Login-Attempts"],
     )
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
 
-    for router in (auth.router, catalog.router, diagnosis.router, knowledge_base.router, setup.router, users.router):
+    routers = (auth.router, chat.router, problems.router, registry.router, setup.router, system.router, users.router)
+    for router in routers:
         app.include_router(router)
     if static_dir is not None:
         # Registered after the API routers, so an API path always wins over the catch-all.
@@ -119,7 +128,7 @@ def _mount_frontend(app: FastAPI, static_dir: Path) -> None:
 
 
 def _warm_up_embeddings(app: FastAPI) -> None:
-    """Embeds every stored symptom at startup, so the first operator request is fast.
+    """Embeds every problem description at startup, so the first operator request is fast.
 
     A database error only logs a warning: the app still starts and texts are embedded
     on demand by the first requests.
@@ -129,12 +138,12 @@ def _warm_up_embeddings(app: FastAPI) -> None:
     """
     try:
         with app.state.engine.connect() as connection:
-            texts = diagnostics_repository.list_symptom_descriptions(connection)
+            texts = problems_repository.list_descriptions(connection)
     except SQLAlchemyError as error:
         logger.warning("Embedding warm-up skipped, database unavailable: %s", error)
         return
     app.state.embedding_cache.warm_up(texts)
-    logger.info("Embedding cache warmed up with %d symptom texts", len(texts))
+    logger.info("Embedding cache warmed up with %d texts", len(texts))
 
 
 async def _validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:

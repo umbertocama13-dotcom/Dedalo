@@ -27,6 +27,7 @@ def create_db_engine(settings: Settings, database_name: str | None = None) -> En
             connect_args={"check_same_thread": False},
         )
         event.listen(engine, "connect", _configure_sqlite_connection)
+        event.listen(engine, "begin", _begin_sqlite_transaction)
         return engine
 
     return create_engine(
@@ -49,14 +50,30 @@ def _configure_sqlite_connection(dbapi_connection: Any, connection_record: Any) 
     dedalo.db as a backup silently lost them. With a single user on the PC, WAL's better
     read/write concurrency brings nothing, while a self-contained file is safe to copy.
 
+    The sqlite3 driver's own transaction handling is switched off (isolation_level None):
+    it opens a transaction only before INSERT/UPDATE/DELETE, so a SAVEPOINT issued first
+    (the consultation log writes in one) started a transaction of its own and committed on
+    release, outside the request transaction. SQLAlchemy emits BEGIN instead, see
+    _begin_sqlite_transaction: the recipe of the SQLAlchemy SQLite documentation.
+
     Args:
         dbapi_connection: The sqlite3 connection just opened.
         connection_record: Pool bookkeeping object (unused).
     """
+    dbapi_connection.isolation_level = None
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA foreign_keys=ON")
     cursor.execute("PRAGMA journal_mode=DELETE")
     cursor.close()
+
+
+def _begin_sqlite_transaction(connection: Connection) -> None:
+    """Starts every SQLAlchemy transaction with an explicit BEGIN (see _configure_sqlite_connection).
+
+    Args:
+        connection: Connection whose transaction is starting.
+    """
+    connection.exec_driver_sql("BEGIN")
 
 
 def get_connection(request: Request) -> Iterator[Connection]:
