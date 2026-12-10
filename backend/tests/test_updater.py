@@ -5,6 +5,7 @@ itself, is covered by the container test of packaging/linux/BUILD.md.
 """
 
 import base64
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.desktop_controls import DesktopControls
+from app.desktop_controls import DesktopControls, DowngradeNotConfirmed
 from desktop import updater
 
 
@@ -101,6 +102,35 @@ def test_only_a_higher_version_is_installed(
         updater.check_update(deb, sign(deb, private), installed, public)
 
 
+def test_an_older_version_needs_a_confirmation(tmp_path: Path, keys: tuple[str, str]) -> None:
+    private, public = keys
+    deb = make_deb(tmp_path, version="1.0.0")
+    signature = sign(deb, private)
+
+    with pytest.raises(updater.DowngradeNotConfirmed) as refused:
+        updater.check_update(deb, signature, "3.0.4", public)
+
+    assert (refused.value.installed_version, refused.value.version) == ("3.0.4", "1.0.0")
+    assert updater.check_update(deb, signature, "3.0.4", public, allow_downgrade=True) == "1.0.0"
+
+
+def test_the_same_version_is_refused_even_when_going_back_is_allowed(tmp_path: Path, keys: tuple[str, str]) -> None:
+    private, public = keys
+    deb = make_deb(tmp_path, version="1.0.0")
+
+    with pytest.raises(updater.UpdateRejected, match="già installata"):
+        updater.check_update(deb, sign(deb, private), "1.0.0", public, allow_downgrade=True)
+
+
+def test_a_confirmed_downgrade_still_needs_a_valid_signature(tmp_path: Path, keys: tuple[str, str]) -> None:
+    _, public = keys
+    other_private, _ = updater.generate_key_pair()
+    deb = make_deb(tmp_path, version="1.0.0")
+
+    with pytest.raises(updater.UpdateRejected):
+        updater.check_update(deb, sign(deb, other_private), "3.0.4", public, allow_downgrade=True)
+
+
 def test_a_higher_two_digit_version_is_accepted(tmp_path: Path, keys: tuple[str, str]) -> None:
     private, public = keys
     deb = make_deb(tmp_path, version="2.10.0")
@@ -153,6 +183,102 @@ def test_status_defaults_to_idle_and_reads_what_was_written(tmp_path: Path) -> N
     assert updater.read_status(status) == {"state": "installing", "message": "in corso"}
 
 
+# --- Command, history ------------------------------------------------------------------------
+
+
+def test_the_command_asks_to_go_back_only_when_confirmed(tmp_path: Path) -> None:
+    deb, sig = tmp_path / "a.deb", tmp_path / "a.sig"
+
+    plain = updater.update_command(deb, sig)
+    back = updater.update_command(deb, sig, allow_downgrade=True, confirmed_by="umberto")
+
+    assert plain == ["pkexec", "/opt/dedalo/dedalo", "--install-update", str(deb), str(sig)]
+    assert back == [*plain, "--allow-downgrade", "--confirmed-by", "umberto"]
+
+
+def test_the_name_written_to_the_history_cannot_break_the_line() -> None:
+    assert updater.safe_username("mario.rossi") == "mario.rossi"
+    assert updater.safe_username("evil\n2026 aggiornamento: falso") == "evil2026aggiornamentofalso"
+    assert updater.safe_username("") == "-"
+
+
+def test_a_confirmed_downgrade_is_marked_in_the_history(tmp_path: Path) -> None:
+    import datetime
+
+    when = datetime.datetime(2026, 12, 10, 12, 0, 0)
+    history = tmp_path / "update-history.log"
+
+    updater._append_history(history, updater.history_line("1.0.0", "1.0.1", False, "umberto", "installato", "umberto", when))
+    updater._append_history(history, updater.history_line("1.0.1", "1.0.0", True, "umberto", "installato", "umberto", when))
+
+    assert history.read_text(encoding="utf-8").splitlines() == [
+        "2026-12-10T12:00:00 aggiornamento: 1.0.0 -> 1.0.1, esito: installato, utente del PC: umberto, confermato in Dedalo da: umberto",
+        "2026-12-10T12:00:00 RITORNO A VERSIONE PRECEDENTE CONFERMATO: 1.0.1 -> 1.0.0, esito: installato, "
+        "utente del PC: umberto, confermato in Dedalo da: umberto",
+    ]
+    assert oct(history.stat().st_mode & 0o777) == "0o644"
+
+
+# --- Progress of the update started by the app ------------------------------------------------
+
+
+class FakePkexec:
+    """Stands in for the pkexec process: None while it runs, then its exit code."""
+
+    def __init__(self, returncode: int | None) -> None:
+        self.returncode = returncode
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+
+def write_status_at(status: Path, state: str, message: str, when: float) -> None:
+    updater._write_status(status, state, message)
+    os.utime(status, (when, when))
+
+
+def test_progress_ignores_the_outcome_of_the_previous_update(tmp_path: Path) -> None:
+    # Real case: the file still says "3.0.2 installed" when the 3.0.3 update starts.
+    status = tmp_path / "status.json"
+    write_status_at(status, "done", "Dedalo 3.0.2 installato", when=1000.0)
+
+    assert updater.progress(FakePkexec(None), started_at=2000.0, status_file=status)["state"] == "waiting"
+
+
+def test_progress_follows_the_installation_once_it_writes_the_file(tmp_path: Path) -> None:
+    status = tmp_path / "status.json"
+    write_status_at(status, "installing", "Installazione della versione 3.0.3...", when=2001.0)
+
+    assert updater.progress(FakePkexec(None), 2000.0, status)["state"] == "installing"
+    write_status_at(status, "done", "Dedalo 3.0.3 installato", when=2050.0)
+    assert updater.progress(FakePkexec(0), 2000.0, status) == {"state": "done", "message": "Dedalo 3.0.3 installato"}
+
+
+def test_progress_reports_a_cancelled_password(tmp_path: Path) -> None:
+    status = tmp_path / "status.json"
+    write_status_at(status, "done", "Dedalo 3.0.2 installato", when=1000.0)
+
+    result = updater.progress(FakePkexec(126), 2000.0, status)
+
+    assert result["state"] == "error"
+    assert "Password non inserita" in result["message"]
+
+
+def test_progress_reports_an_installer_that_stopped_without_an_outcome(tmp_path: Path) -> None:
+    status = tmp_path / "status.json"
+    write_status_at(status, "installing", "in corso", when=2001.0)
+
+    result = updater.progress(FakePkexec(1), 2000.0, status)
+
+    assert (result["state"], "codice 1" in result["message"]) == ("error", True)
+
+
+def test_progress_without_an_update_reads_the_file(tmp_path: Path) -> None:
+    status = tmp_path / "status.json"
+
+    assert updater.progress(None, 0.0, status) == {"state": "idle", "message": ""}
+
+
 def test_the_status_file_keeps_accented_text_readable(tmp_path: Path) -> None:
     # Readable in the file itself (and for anyone who greps the log), not as \u00e8 escapes.
     status = tmp_path / "status.json"
@@ -165,12 +291,14 @@ def test_the_status_file_keeps_accented_text_readable(tmp_path: Path) -> None:
 # --- Routes ------------------------------------------------------------------------------------
 
 
-def controls(tmp_path: Path, started: list[tuple[Path, Path]], reject: str | None = None) -> DesktopControls:
-    def begin(package: Path, signature: Path) -> str:
+def controls(tmp_path: Path, started: list[Any], reject: str | None = None, older: bool = False) -> DesktopControls:
+    def begin(package: Path, signature: Path, allow_downgrade: bool, confirmed_by: str) -> str:
         if reject:
             raise ValueError(reject)
-        started.append((package, signature))
-        return "2.2.0"
+        if older and not allow_downgrade:
+            raise DowngradeNotConfirmed("3.0.4", "1.0.0")
+        started.append((package, signature) if not older else (allow_downgrade, confirmed_by))
+        return "1.0.0" if older else "2.2.0"
 
     return DesktopControls(
         request_shutdown=lambda: started.append((Path("shutdown"), Path("shutdown"))),
@@ -240,3 +368,24 @@ def test_a_rejected_update_is_a_400_with_the_reason_and_leaves_no_files(
 
     assert (response.status_code, response.json()["detail"]) == (400, "La firma non è valida")
     assert list((tmp_path / "updates").iterdir()) == []
+
+
+def test_an_older_version_answers_409_until_confirmed(desktop_client: Any, expert_headers: dict[str, str], tmp_path: Path) -> None:
+    started: list = []
+    client = desktop_client(started=started, older=True)
+    files = {"package": ("a.deb", b"deb"), "signature": ("a.sig", b"sig")}
+
+    refused = client.post("/app/update", files=files, headers=expert_headers)
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == {
+        "message": "La versione 1.0.0 è più vecchia di quella installata (3.0.4).",
+        "installed_version": "3.0.4",
+        "version": "1.0.0",
+    }
+    assert started == [] and list((tmp_path / "updates").iterdir()) == []
+
+    confirmed = client.post("/app/update", files=files, data={"allow_downgrade": "true"}, headers=expert_headers)
+
+    assert (confirmed.status_code, confirmed.json()) == (202, {"version": "1.0.0"})
+    assert started == [(True, "expert_demo")]

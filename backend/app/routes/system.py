@@ -7,10 +7,10 @@ launcher gave the app its DesktopControls; on a server install they answer 404.
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 
 from app.dependencies import CurrentUser, ExpertUser
-from app.desktop_controls import DesktopControls
+from app.desktop_controls import DesktopControls, DowngradeNotConfirmed
 from app.schemas.common import MessageResponse
 from app.schemas.system import AboutOut, UpdateStarted, UpdateStatus
 from app.version import __version__
@@ -55,14 +55,17 @@ def shutdown(request: Request, _: CurrentUser) -> MessageResponse:
 @router.post("/app/update", response_model=UpdateStarted, status_code=status.HTTP_202_ACCEPTED)
 def start_update(
     request: Request,
-    _: ExpertUser,
+    expert: ExpertUser,
     package: Annotated[UploadFile, File(description="The .deb received from the supplier")],
     signature: Annotated[UploadFile, File(description="Its signature file")],
+    allow_downgrade: Annotated[bool, Form(description="True once the expert confirmed going back to an older version")] = False,
 ) -> UpdateStarted:
     """Checks the update and starts its installation (expert only).
 
     The signature is checked here to answer at once, before asking for the password; the
     command that installs checks it again as administrator, and that one is what counts.
+    An older version answers 409 until it is sent again with allow_downgrade=true: the
+    interface asks the expert to confirm the risks in between.
     """
     controls = _controls(request)
     if controls.start_update is None:
@@ -73,7 +76,18 @@ def start_update(
     _save_upload(package, package_path, MAX_UPDATE_BYTES)
     _save_upload(signature, signature_path, MAX_SIGNATURE_BYTES)
     try:
-        version = controls.start_update(package_path, signature_path)
+        version = controls.start_update(package_path, signature_path, allow_downgrade, expert.username)
+    except DowngradeNotConfirmed as older:
+        package_path.unlink(missing_ok=True)
+        signature_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": f"La versione {older.version} è più vecchia di quella installata ({older.installed_version}).",
+                "installed_version": older.installed_version,
+                "version": older.version,
+            },
+        ) from older
     except ValueError as rejection:
         package_path.unlink(missing_ok=True)
         signature_path.unlink(missing_ok=True)

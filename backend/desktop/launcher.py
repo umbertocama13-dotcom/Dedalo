@@ -22,10 +22,11 @@ import time
 import urllib.request
 import webbrowser
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 
-from app.desktop_controls import DesktopControls
+from app.desktop_controls import DesktopControls, DowngradeNotConfirmed
 from app.main import create_app
 from app.services.embeddings.base import Embedder
 from app.version import __version__
@@ -56,11 +57,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--browser", action="store_true", help="open the default browser instead of the app window")
     # Used by the app itself through polkit, as administrator: not meant to be typed.
     parser.add_argument("--install-update", nargs=2, metavar=("DEB", "SIGNATURE"), help=argparse.SUPPRESS)
+    parser.add_argument("--allow-downgrade", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--confirmed-by", default="", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     paths = get_paths()
     if args.install_update:
-        return _run_install_update(paths, Path(args.install_update[0]), Path(args.install_update[1]))
+        return _run_install_update(
+            paths, Path(args.install_update[0]), Path(args.install_update[1]), args.allow_downgrade, args.confirmed_by
+        )
     _redirect_missing_console(paths.log_file)
 
     lock = InstanceLock(paths.lock_file)
@@ -125,20 +130,29 @@ def _build_controls(paths: DesktopPaths, running: dict[str, uvicorn.Server], in_
     def shutdown() -> None:
         running["server"].should_exit = True
 
-    def begin_update(package: Path, signature: Path) -> str:
+    # The pkexec process of the update in progress and when it started: the interface asks for
+    # the progress of THIS update, not the outcome of a previous one left in the status file.
+    update: dict[str, Any] = {"process": None, "started_at": 0.0}
+
+    def begin_update(package: Path, signature: Path, allow_downgrade: bool, confirmed_by: str) -> str:
         try:
             version = updater.check_update(
-                package, signature, __version__, paths.update_public_key.read_text(encoding="utf-8").strip()
+                package, signature, __version__, paths.update_public_key.read_text(encoding="utf-8").strip(), allow_downgrade
             )
+        except updater.DowngradeNotConfirmed as older:
+            raise DowngradeNotConfirmed(older.installed_version, older.version) from older
         except updater.UpdateRejected as rejection:
             raise ValueError(str(rejection)) from rejection
-        updater.start_update(package, signature)
+        if updater.parse_version(version) < updater.parse_version(__version__):
+            logger.warning("Going back from %s to %s confirmed by %s", __version__, version, confirmed_by)
+        update["started_at"] = time.time()
+        update["process"] = updater.start_update(package, signature, allow_downgrade, confirmed_by)
         return version
 
     return DesktopControls(
         request_shutdown=shutdown if in_browser else None,
         start_update=begin_update if _updates_available(paths) else None,
-        update_status=updater.read_status,
+        update_status=lambda: updater.progress(update["process"], update["started_at"]),
         updates_dir=paths.data / "updates",
     )
 
@@ -153,13 +167,17 @@ def _updates_available(paths: DesktopPaths) -> bool:
     )
 
 
-def _run_install_update(paths: DesktopPaths, package: Path, signature: Path) -> int:
+def _run_install_update(
+    paths: DesktopPaths, package: Path, signature: Path, allow_downgrade: bool = False, confirmed_by: str = ""
+) -> int:
     """Runs the installation of an update (as administrator, started through pkexec).
 
     Args:
         paths: Paths of the installation (for the public key).
         package: The .deb chosen by the customer.
         signature: Its signature file.
+        allow_downgrade: True if the expert confirmed installing an older version.
+        confirmed_by: Dedalo user who started the update (for the history).
 
     Returns:
         The exit code of ``updater.install_update``.
@@ -167,7 +185,7 @@ def _run_install_update(paths: DesktopPaths, package: Path, signature: Path) -> 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
         public_key = paths.update_public_key.read_text(encoding="utf-8").strip()
-        return updater.install_update(package, signature, public_key)
+        return updater.install_update(package, signature, public_key, allow_downgrade=allow_downgrade, confirmed_by=confirmed_by)
     except (PermissionError, OSError) as error:
         print(f"Aggiornamento non eseguito: {error}", file=sys.stderr)
         return 1

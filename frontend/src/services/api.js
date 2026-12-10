@@ -40,6 +40,10 @@ function extractMessage(body, status) {
   if (Array.isArray(detail)) {
     return detail.map((error) => error.msg).join("; ");
   }
+  // Structured details (e.g. an older update, 409) carry their own message.
+  if (typeof detail?.message === "string") {
+    return detail.message;
+  }
   // A CSV import with errors answers 400 with its report as detail.
   if (Array.isArray(detail?.errors)) {
     return "Il file contiene errori: nessuna riga è stata salvata.";
@@ -148,11 +152,16 @@ export function shutdownApp() {
   return request("/app/shutdown", { method: "POST" });
 }
 
-/** Sends the signed update (.deb + signature); resolves to { version } once accepted. */
-export function startUpdate(packageFile, signatureFile) {
+/**
+ * Sends the signed update (.deb + signature); resolves to { version } once accepted.
+ * An older version is refused with 409 (detail: { installed_version, version }) until it is
+ * sent again with allowDowngrade, after the expert confirmed the risks.
+ */
+export function startUpdate(packageFile, signatureFile, { allowDowngrade = false } = {}) {
   const formData = new FormData();
   formData.append("package", packageFile);
   formData.append("signature", signatureFile);
+  formData.append("allow_downgrade", String(allowDowngrade));
   return request("/app/update", { method: "POST", formData });
 }
 

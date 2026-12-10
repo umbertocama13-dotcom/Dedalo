@@ -18,7 +18,9 @@ class AboutOut(BaseModel):
 class UpdateStatus(BaseModel):
     """Progress of the last update."""
 
-    state: Literal["idle", "verifying", "installing", "done", "error"]
+    # "waiting": the administrator password is being asked; "done": installed, the app must be
+    # closed and reopened to run the new version.
+    state: Literal["idle", "waiting", "verifying", "installing", "done", "error"]
     message: str
 
 

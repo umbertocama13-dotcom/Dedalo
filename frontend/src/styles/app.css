@@ -830,3 +830,45 @@ button.link-button {
 .context-hint {
   margin: 0 1rem;
 }
+
+/* --- Update in progress: full-page screen over the whole app --- */
+
+.update-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(31, 41, 55, 0.6);
+}
+
+.update-screen {
+  max-width: 32rem;
+  width: 100%;
+  text-align: center;
+}
+
+.spinner {
+  width: 3rem;
+  height: 3rem;
+  margin: 0 auto 1rem;
+  border: 0.35rem solid var(--border);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Users who asked the system for less motion still see that something is running, slowly. */
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 3s;
+  }
+}
