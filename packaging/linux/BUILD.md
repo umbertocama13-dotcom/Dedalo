@@ -43,27 +43,27 @@ Passi: modello ONNX → ambiente di esecuzione → frontend in modalità desktop
 
 ## 4. Pubblicare un aggiornamento
 
-1. Alza la versione in `backend/app/version.py` (es. `3.0.0` → `3.0.1`). Deve essere **maggiore** della precedente: l'aggiornamento di una versione uguale o più vecchia viene rifiutato.
+1. Alza la versione in `backend/app/version.py` (es. `1.0.0` → `1.0.1`). Deve essere **maggiore** della precedente: la stessa versione viene rifiutata, una più vecchia si installa solo dopo la conferma del cliente (ritorno a una versione precedente, registrato in `/var/lib/dedalo/update-history.log`).
 2. Costruisci (`build.sh`).
 3. **Firma** il pacchetto del programma:
 
    ```bash
-   PYTHONPATH=backend backend/.venv/bin/python packaging/linux/update_keys.py sign packaging/linux/output/dedalo_3.0.1_amd64.deb
+   PYTHONPATH=backend backend/.venv/bin/python packaging/linux/update_keys.py sign packaging/linux/output/dedalo_1.0.1_amd64.deb
    ```
 
-   Crea `dedalo_3.0.1_amd64.deb.sig` accanto al pacchetto e controlla subito che la firma sia valida con la chiave pubblica inclusa.
+   Crea `dedalo_1.0.1_amd64.deb.sig` accanto al pacchetto e controlla subito che la firma sia valida con la chiave pubblica inclusa.
 4. Invia al cliente **i due file**: il `.deb` e il `.deb.sig` (mail, chiavetta, cartella di rete). Il modello **non** serve.
 
 Il cliente li sceglie in **Informazioni → Aggiorna da file** (vedi il README). I suoi dati non vengono toccati; al riavvio Dedalo li migra da solo, dopo una copia di sicurezza del database.
 
 ### Se lo schema dei dati cambia
 
-Le migrazioni (`backend/migrations/versions/`) girano da sole al primo avvio dopo l'aggiornamento. Una migrazione non si annulla: se il cliente reinstalla una versione **più vecchia**, Dedalo si rifiuta di avviarsi con il messaggio "i dati sono stati aggiornati da una versione più recente" **senza modificare nulla**. L'aggiornamento da file rifiuta già in partenza le versioni più vecchie.
+Le migrazioni (`backend/migrations/versions/`) girano da sole al primo avvio dopo l'aggiornamento. Una migrazione non si annulla: se il cliente reinstalla una versione **più vecchia**, Dedalo si rifiuta di avviarsi con il messaggio "i dati sono stati aggiornati da una versione più recente" **senza modificare nulla**. Per questo l'aggiornamento da file chiede una conferma esplicita prima di installare una versione più vecchia.
 
 ## 5. Prima installazione dal cliente
 
 ```bash
-sudo apt install ./dedalo-modello_1.0.0_all.deb ./dedalo_3.0.0_amd64.deb
+sudo apt install ./dedalo-modello_1.0.0_all.deb ./dedalo_1.0.0_amd64.deb
 ```
 
 (i due file nella stessa cartella). `apt` installa anche le dipendenze mancanti. L'icona **Dedalo** compare nel menu delle applicazioni.
@@ -79,7 +79,7 @@ apt-get update && apt-get install -y /pkg/dedalo-modello_*.deb /pkg/dedalo_*.deb
 DEDALO_DATA_DIR=/tmp/prova dedalo        # stampa l'indirizzo; da un'altra shell: curl <indirizzo>about
 ```
 
-La prova dell'aggiornamento (firma valida, firma sbagliata, versione vecchia, installazione come root) è nei test di `backend/tests/test_updater.py` e nella sezione *Aggiornamento da file* di `workflow_sviluppo.md`.
+La prova dell'aggiornamento (firma valida, firma sbagliata, versione vecchia, installazione come root, avanzamento mostrato dal pannello) è nei test di `backend/tests/test_updater.py` e nella sezione *Aggiornamento da file* di `workflow_sviluppo.md`.
 
 ## 7. Cosa NON è verificabile qui
 

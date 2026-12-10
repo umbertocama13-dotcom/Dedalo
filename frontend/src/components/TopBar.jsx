@@ -14,8 +14,8 @@ export default function TopBar({ user, onLogout }) {
       <span className="brand">Dedalo</span>
       <nav className="nav">
         <NavLink to="/chat">Diagnosi</NavLink>
-        {user.role === "expert" && <NavLink to="/knowledge-base">Knowledge base</NavLink>}
-        {user.role === "expert" && <NavLink to="/registry">Anagrafica</NavLink>}
+        {user.role === "expert" && <NavLink to="/knowledge-base">Knowledge</NavLink>}
+        {user.role === "expert" && <NavLink to="/registry">Linee e modelli</NavLink>}
         {user.role === "expert" && <NavLink to="/reports">Report</NavLink>}
         {user.role === "expert" && <NavLink to="/users">Utenti</NavLink>}
       </nav>

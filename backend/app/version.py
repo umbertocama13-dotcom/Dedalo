@@ -5,4 +5,4 @@ Read by the API (/about), by FastAPI's documentation and by the Linux package bu
 and the one used to compare updates are always the same.
 """
 
-__version__ = "2.1.0"
+__version__ = "1.0.0"

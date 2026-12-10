@@ -400,8 +400,8 @@ Flusso: il cliente sceglie `.deb` e `.sig` in *Informazioni → Aggiorna da file
 - **Firma Ed25519** (`cryptography`): chiave privata dal fornitore (mai nel repository, `update_keys.py keygen` rifiuta di scriverla lì), chiave pubblica dentro il programma. Si firma l'impronta **SHA-256** del file letta a blocchi, con un'etichetta (`dedalo-update-v1`): la libreria firma un messaggio intero in memoria e un pacchetto può pesare centinaia di MB. *Scartato il solo controllo SHA-256*: chi sostituisce il file ricalcola l'impronta, quindi non protegge da un file messo apposta. Con un `.deb` installato come root la firma è l'unica difesa.
 - **Il comando root lavora su una copia** del file in una cartella `0700` di `/var/tmp`: se verificasse il file dell'utente e poi installasse quello, l'utente potrebbe sostituirlo tra i due passaggi (TOCTOU).
 - **Non scrive in percorsi scelti dall'utente** (un processo root che scrive dove vuole l'utente permetterebbe di sovrascrivere file di sistema): lo stato va in `/var/lib/dedalo/update-status.json`, leggibile da tutti.
-- **L'app da fermare la trova il comando stesso** (processi che eseguono `/opt/dedalo/dedalo`, dello stesso utente di `PKEXEC_UID`), non da un numero di processo passato dal chiamante: altrimenti si poteva far terminare qualsiasi processo.
-- **Controlli sul pacchetto**: nome `dedalo`, architettura `amd64`/`all`, versione **maggiore** di quella installata (confronto numerico: 2.10 > 2.9). Niente `--allow-downgrades`.
+- **L'app resta aperta durante l'installazione** (dalla 3.0.3, vedi sotto). Fino alla 3.0.2 il comando la fermava, trovandola da sé (processi che eseguono `/opt/dedalo/dedalo` dello stesso utente di `PKEXEC_UID`, mai un numero di processo passato dal chiamante).
+- **Controlli sul pacchetto**: nome `dedalo`, architettura `amd64`/`all`, versione **maggiore** di quella installata (confronto numerico: 2.10 > 2.9). Una versione più vecchia solo dopo la conferma del cliente (vedi *Ritorno a una versione precedente*), e allora `apt-get --allow-downgrades`.
 - **Rete di sicurezza lato dati** (`db_migrations.DatabaseTooNewError`): le migrazioni non si annullano. Se un `.deb` più vecchio viene installato a mano sopra uno più nuovo, il programma **si rifiuta di partire senza toccare il database**, con un messaggio chiaro. Il database e la copia di sicurezza automatica prima di migrare c'erano già.
 - **La versione** è scritta in un solo posto (`backend/app/version.py`) e letta da pacchetto, API (`/about`), documentazione e interfaccia.
 - **I dati non si toccano mai**: stanno in `~/.local/share/dedalo`, fuori dal pacchetto; la rimozione del pacchetto li lascia (verificato).
@@ -415,13 +415,37 @@ In un container **Ubuntu 24.04** (Docker), installando i due `.deb` con `apt`: f
 - Il file di stato scriveva le lettere accentate come `\u00e8`: ora è leggibile (`ensure_ascii=False`, test dedicato).
 - `pkexec` finisce tra le dipendenze installate perché è nei *Recommends*: l'aggiornamento da file risulta quindi disponibile. È voluto.
 
+### Prove reali sul PC del fornitore (dicembre 2026)
+
+Aggiornamenti reali con la chiave vera, su Linux Mint con desktop: 2.1.0 → 3.0.0 → 3.0.1 → 3.0.2. **La finestra della password (`pkexec`/polkit) e il file di policy funzionano.** Il database 2.1 è stato migrato alla 3.0 con la copia di sicurezza automatica, utenti e stabilimento conservati.
+
+**Errore trovato (corretto nella 3.0.1)**: dopo la password il pannello restava fermo su *"Inserisci la password…"*. Il comando root scriveva "installing" e fermava l'app tra due interrogazioni del pannello (ogni 2 secondi), che non vedeva mai quello stato e, persa la connessione, non sapeva cosa pensare. Riprodotto con un test prima di correggerlo.
+
+### Aggiornamento senza chiudere l'app (3.0.3)
+
+Richiesta: durante l'aggiornamento una schermata con la rotella, alla fine *"Aggiornamento completato con successo, chiudere e riaprire l'applicazione"*.
+
+- **Il comando root non ferma più l'app.** Con l'app chiusa la pagina non ha più nessuno a cui chiedere lo stato: potrebbe mostrare la rotella, ma non sapere se l'installazione è finita, né se è andata bene. Lasciandola accesa, la pagina legge l'esito vero. Su Linux è sicuro sostituire i file di un programma in esecuzione: `dpkg` scrive i file nuovi e li rinomina sopra i vecchi, e il processo continua a usare quelli già aperti. Durante l'installazione l'app esegue solo codice caricato all'avvio (stato e chiusura), e la schermata a tutta pagina impedisce di usare il resto. Verificato sul programma costruito, sostituendogli i file mentre era acceso.
+- **Lo stato vale solo se scritto dopo l'avvio di questo aggiornamento** (`updater.progress`): il file conserva l'esito dell'aggiornamento precedente (*"3.0.2 installato"*), e la schermata lo avrebbe mostrato come "completato" prima ancora della password.
+- **Password annullata riconosciuta**: con l'app accesa, il processo `pkexec` resta suo figlio; se finisce con 126/127 senza aver scritto un esito, il pannello lo dice e torna al modulo (prima restava in attesa per sempre).
+- *Scartato il riavvio automatico*: un piccolo script avrebbe potuto riaprire Dedalo come utente dopo l'installazione, ma si è preferito un messaggio chiaro e la riapertura a mano.
+- **Conta la versione da cui si aggiorna**: pannello e comando di installazione sono quelli della versione in uso. Il nuovo comportamento si vede quindi dagli aggiornamenti che partono dalla 3.0.3.
+
+### Ritorno a una versione precedente e numerazione da 1.0.0
+
+Richiesta: poter tornare a una versione precedente "per qualsiasi motivo", con un popup che chieda conferma spiegando i danni possibili, e una traccia nei log della conferma.
+
+- **Il controllo non rifiuta più una versione più vecchia: la fa confermare.** `check_update` solleva `DowngradeNotConfirmed`; la rotta risponde **409** con le due versioni; il pannello mostra il popup (`DowngradeDialog`) e, alla conferma, rimanda i file con `allow_downgrade=true`. Il comando root riceve `--allow-downgrade` e solo allora usa `apt-get --allow-downgrades`. La firma resta obbligatoria; la stessa versione resta rifiutata (reinstallarla non serve a niente).
+- **Registro permanente**: `/var/lib/dedalo/update-history.log`, una riga per installazione, scritta dal comando root (accanto al file di stato, per la stessa ragione: un processo root non scrive dove decide l'utente, e l'utente non può modificarlo). Contiene versioni, esito, utente del PC (da `PKEXEC_UID`, quindi affidabile) e utente di Dedalo che ha confermato (passato dall'app: informativo, ripulito dai caratteri che potrebbero spezzare la riga). *Scartato* il solo log dell'app: su Linux va al terminale o al registro della sessione, non resta. Si registrano tutte le installazioni, non solo i ritorni indietro: un registro con i soli ritorni non direbbe da quale versione si partiva.
+- **I rischi spiegati nel popup sono generici** (database forse non compatibile, funzioni perse): si potrebbe sapere con certezza se la versione vecchia conosce lo schema attuale leggendo le migrazioni dentro il pacchetto. Rimandato: la rete di sicurezza `DatabaseTooNewError` impedisce comunque danni ai dati.
+- **Numerazione**: le versioni 2.1.0–3.0.4 sono state di prova (gli aggiornamenti reali sul PC del fornitore). La prima versione pubblicata è la **1.0.0**, con lo stesso codice e database della 3.0.4. Sul PC con la 3.0.4 si installa da terminale con `--allow-downgrades`, perché la 3.0.4 non ha ancora il popup.
+
 ### Limiti e cose NON verificate
 
-- **La finestra della password (`pkexec`/polkit) e il file di policy** non sono provati: serve un desktop vero. La policy è XML scritto a mano. Da provare una volta su un PC Linux con interfaccia grafica prima di consegnare.
-- Dopo l'installazione **Dedalo non si riapre da solo**: il cliente lo riapre dall'icona. Riaprirlo dal comando root richiederebbe di ricreare l'ambiente grafico dell'utente (DISPLAY, sessione), fragile e non verificabile qui.
-- Se l'installazione fallisce **dopo** aver fermato l'app, il cliente trova Dedalo chiuso; il motivo è in *Informazioni* alla riapertura (stato `error`). Il pacchetto precedente resta installato (`apt` non lo rimuove se il nuovo non si installa).
-- **Il pacchetto provato è stato costruito prima** della correzione del testo di stato; la differenza è coperta dal test unitario, ma il `.deb` in `packaging/linux/output/` va ricostruito prima di consegnarlo.
-- **La chiave di firma vera non esiste ancora**: la prova ha usato una chiave usa-e-getta. Va creata sul computer del fornitore (`update_keys.py keygen`) e **la privata conservata con una copia**: persa quella, nessuna copia già installata accetta più aggiornamenti.
+- La policy polkit è XML scritto a mano: funziona su Linux Mint 22.3; non provata su altri desktop.
+- Dopo l'installazione **Dedalo va chiuso e riaperto a mano**: fino alla riapertura resta in esecuzione la versione vecchia. Se il cliente chiude solo la scheda e riapre dall'icona, l'icona riapre la versione vecchia ancora accesa: per questo la schermata finale ha il pulsante **Chiudi Dedalo**.
+- Se l'installazione fallisce, l'app resta quella di prima e la schermata mostra il motivo. Il pacchetto precedente resta installato (`apt` non lo rimuove se il nuovo non si installa).
+- **La chiave di firma** è sul computer del fornitore (`~/.config/dedalo-signing/`): **la privata va conservata con una copia**, persa quella nessuna copia già installata accetta più aggiornamenti.
 - Il file `.sig` va inviato insieme al `.deb`: due file da non separare.
 - Un cliente senza `pkexec` (o senza amministratore) deve usare `sudo apt install ./dedalo_….deb` a mano, senza il controllo della firma.
 - Non coperti: Ubuntu < 24.04, altre architetture (ARM), AppImage/Flatpak.

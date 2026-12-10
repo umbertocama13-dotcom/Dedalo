@@ -466,7 +466,7 @@ Dedalo esiste anche come **app desktop per un singolo PC**: un installer `Dedalo
 Va fatto su **Windows**: la guida con i comandi da copiare è in [packaging/windows/BUILD.md](packaging/windows/BUILD.md). In breve, sul PC Windows:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1 -Version 3.0.0
+powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1 -Version 1.0.0
 ```
 
 ### Primo avvio
@@ -515,7 +515,7 @@ La stessa app del PC singolo (SQLite locale, nessun server), come pacchetto `.de
 Con i due file `dedalo-modello_1.0.0_all.deb` e `dedalo_<versione>_amd64.deb` nella stessa cartella:
 
 ```bash
-sudo apt install ./dedalo-modello_1.0.0_all.deb ./dedalo_3.0.0_amd64.deb
+sudo apt install ./dedalo-modello_1.0.0_all.deb ./dedalo_1.0.0_amd64.deb
 ```
 
 L'icona **Dedalo** compare nel menu delle applicazioni. Il modello (circa 420 MB) è un pacchetto a parte perché cambia quasi mai: **un aggiornamento non lo include**.
@@ -532,13 +532,20 @@ L'icona **Dedalo** compare nel menu delle applicazioni. Il modello (circa 420 MB
 Il fornitore invia **due file**: `dedalo_<versione>_amd64.deb` e `dedalo_<versione>_amd64.deb.sig` (la firma).
 
 1. In Dedalo, **Informazioni → Aggiorna da file** (solo esperti): scegli i due file e premi **Installa l'aggiornamento**.
-2. Dedalo controlla la **firma**: un file danneggiato, o non inviato dal fornitore, viene rifiutato senza installare nulla. Rifiuta anche una versione uguale o più vecchia di quella installata.
-3. Il sistema chiede la **password di amministratore**. Se annulli, non succede nulla.
-4. Dedalo si chiude e il pacchetto viene installato (circa un minuto). Riaprilo dall'icona: al primo avvio aggiorna da solo i dati, dopo aver fatto una **copia di sicurezza** del database (`dedalo.db.bak-<data>-<ora>`, nella cartella dei dati).
+2. Dedalo controlla la **firma**: un file danneggiato, o non inviato dal fornitore, viene rifiutato senza installare nulla. Rifiuta anche la stessa versione già installata. Una versione **più vecchia** si può installare solo dopo una conferma (vedi sotto).
+3. Il sistema chiede la **password di amministratore**. Se annulli, il pannello lo dice e non succede nulla.
+4. Compare una schermata con una **rotella**, *Aggiornamento in corso*: il pacchetto viene installato (circa un minuto) mentre Dedalo resta aperto. Non chiudere la pagina.
+5. Alla fine compare **"Aggiornamento completato con successo, chiudere e riaprire l'applicazione"**: premi **Chiudi Dedalo**, poi riaprilo dall'icona. Al primo avvio la nuova versione aggiorna da sola i dati, dopo aver fatto una **copia di sicurezza** del database (`dedalo.db.bak-<data>-<ora>`, nella cartella dei dati). Se l'installazione fallisce, la schermata mostra il motivo e resta in uso la versione di prima.
+
+**Tornare a una versione precedente.** Scegliendo un pacchetto più vecchio di quello in uso, Dedalo apre un popup che spiega i rischi e chiede conferma (*Installa comunque la versione…*). I rischi: se la versione in uso ha aggiornato la struttura del database, quella vecchia **non si avvia** finché non si ripristina la copia di sicurezza del database (perdendo i dati inseriti dopo) o non si reinstalla la versione nuova; le funzioni arrivate dopo non sono più disponibili. Prima di confermare conviene copiare la cartella dei dati.
+
+**Registro degli aggiornamenti**: ogni installazione fatta da Dedalo aggiunge una riga a `/var/lib/dedalo/update-history.log`, scritto dal comando di installazione come amministratore (l'utente non può modificarlo). Ogni riga riporta data, versione di partenza e di arrivo, esito, utente del PC e utente di Dedalo che ha confermato; un ritorno indietro è marcato **RITORNO A VERSIONE PRECEDENTE CONFERMATO**. Le installazioni fatte da terminale con `apt` non passano da Dedalo e non compaiono nel registro.
+
+**Numerazione.** Le versioni pubblicate partono da **1.0.0**. Le versioni dalla 2.1.0 alla 3.0.4 sono state di prova, usate per mettere a punto gli aggiornamenti; un PC con una di queste installata passa alla 1.0.0 da terminale: `sudo apt install --allow-downgrades ./dedalo_1.0.0_amd64.deb` (la 1.0.0 ha lo stesso codice e lo stesso database della 3.0.4).
 
 Da terminale, in alternativa: `sudo apt install ./dedalo_<nuova-versione>_amd64.deb` (senza il controllo della firma: usalo solo con file di cui ti fidi).
 
-Se dopo un aggiornamento qualcosa non va, il database di prima è nella copia di sicurezza. **Non reinstallare una versione più vecchia sopra una più nuova**: Dedalo si rifiuta di avviarsi ("i dati sono stati aggiornati da una versione più recente") senza modificare i dati.
+Se dopo un aggiornamento qualcosa non va, il database di prima è nella copia di sicurezza. Se una versione più vecchia trova un database aggiornato da una più nuova, si rifiuta di avviarsi ("i dati sono stati aggiornati da una versione più recente") **senza modificare i dati**.
 
 ## Configurazione
 
@@ -670,7 +677,7 @@ Documentazione interattiva su http://127.0.0.1:8000/docs. Tutti gli endpoint tra
 | PUT | `/users/{user_id}/active` | expert | disattiva o riattiva (409 per sé stessi e per l'ultimo esperto attivo) |
 | GET | `/about` | pubblico | versione e funzioni dell'app desktop disponibili |
 | POST | `/app/shutdown` | tutti | chiude l'app desktop (404 su un server) |
-| POST / GET | `/app/update`, `/app/update/status` | expert | aggiornamento da file firmato dell'app Linux (404 su un server) |
+| POST / GET | `/app/update`, `/app/update/status` | expert | aggiornamento da file firmato dell'app Linux (404 su un server); una versione più vecchia risponde 409 finché non viene rimandata con `allow_downgrade=true` |
 
 Un turno della chat. Il server non conserva la conversazione: il client invia ogni volta tutti i messaggi e i problemi esclusi dalle scelte.
 
